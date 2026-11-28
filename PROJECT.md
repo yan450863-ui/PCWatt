@@ -1,6 +1,6 @@
 # PC Watt
 
-- 项目版本：0.3.3-preview.2（已公开预览版）
+- 项目版本：0.3.3-preview.3
 - 最近实质修改日期：2026-11-29
 - 公开仓库：https://github.com/yan450863-ui/PCWatt
 - 已发布：https://github.com/yan450863-ui/PCWatt/releases/tag/v0.3.3-preview.2
