@@ -156,6 +156,12 @@ public sealed class WholePcBillingTests
         {
             var model = CreateModel(new FixtureBilling(snapshot)); await model.RefreshAsync(false, CancellationToken.None);
             Assert.AreEqual(amount, model.TodayCost); Assert.Contains(hint, model.TodayBillHint);
+            if (snapshot.Energy.CoveredDuration == TimeSpan.Zero)
+                Assert.AreEqual("当日暂无记录", model.BillingDisplayHint);
+            if (amount == "0.00")
+                Assert.AreEqual("¥0.00", model.BillingDisplayAmount);
+            if (amount == "< 0.01")
+                Assert.AreEqual("< ¥0.01", model.BillingDisplayAmount);
         }
         var partial = Calculate([[S(-10), S(10)]], 10, [Price(Date)]);
         partial = partial with { Cost = partial.Cost! with { UnpricedKilowattHours = 0.01m } };

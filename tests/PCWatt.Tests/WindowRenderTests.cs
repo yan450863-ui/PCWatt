@@ -1,5 +1,9 @@
 using System.Runtime.ExceptionServices;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -79,11 +83,13 @@ public sealed class WindowRenderTests
                 var money = WholePcBillingTests.CreateModel(temperatures: TemperatureTests.FixtureTemperatures(), utilization: UtilizationAndTrayTests.FixtureUsage(), history: new HistoryStatisticsTests.FixtureHistory(), display: new DisplayStateTests.FixtureDisplay());
                 money.RefreshAsync(false, CancellationToken.None).GetAwaiter().GetResult();
                 var moneyWindow = new MainWindow(money, 30, 30); money.UpdatePreferences(false, 30, 30);
-                foreach (var (width, height, name) in new[] { (1104, 760, "period-chart-day-fixture.png"), (944, 660, "period-chart-day-minimum-fixture.png") })
+                foreach (var (width, height, name) in new[] { (1120, 800, "period-chart-day-fixture.png"), (960, 700, "period-chart-day-minimum-fixture.png") })
                 {
                     var panel = (FrameworkElement)moneyWindow.Content;
                     panel.Measure(new Size(width, height)); panel.Arrange(new Rect(0, 0, width, height)); panel.UpdateLayout();
-                    Assert.AreEqual("0.80", ((System.Windows.Controls.TextBlock)moneyWindow.FindName("BillingCostValue")).Text);
+                    Assert.AreEqual("¥0.80", ((System.Windows.Controls.TextBlock)moneyWindow.FindName("BillingCostValue")).Text);
+                    var close = (UIElement)moneyWindow.FindName("CloseButton");
+                    Assert.AreEqual("关闭", UIElementAutomationPeer.CreatePeerForElement(close)!.GetName());
                     Assert.AreEqual("48 °C", ((System.Windows.Controls.TextBlock)moneyWindow.FindName("CpuTemperatureValue")).Text);
                     Assert.AreEqual("12.5%", ((System.Windows.Controls.TextBlock)moneyWindow.FindName("CpuUtilizationValue")).Text);
                     Assert.AreEqual("25.0%", ((System.Windows.Controls.TextBlock)moneyWindow.FindName("GpuUtilizationValue")).Text);
@@ -98,23 +104,24 @@ public sealed class WindowRenderTests
                     var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32); bitmap.Render(panel);
                     var label = new DrawingVisual();
                     using (var draw = label.RenderOpen())
-                        draw.DrawText(new FormattedText("界面预览 · 测试数据，非真实测量", System.Globalization.CultureInfo.GetCultureInfo("zh-CN"), FlowDirection.LeftToRight,
-                            new Typeface("Microsoft YaHei UI"), 12, Brushes.Gold, 1), new Point(width - 295, height - 24));
+                        draw.DrawText(new FormattedText("测试数据", System.Globalization.CultureInfo.GetCultureInfo("zh-CN"), FlowDirection.LeftToRight,
+                            new Typeface("Microsoft YaHei UI"), 12, Brushes.DimGray, 1), new Point(151, 13));
                     bitmap.Render(label);
                     var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
                     using var file = File.Create(Path.Combine(directory, name)); encoder.Save(file);
                 }
                 money.SelectCategoryCommand.ExecuteAsync("whole").GetAwaiter().GetResult();
                 // 日 / 月 / 年共用电费卡与整机分色柱，总量折线同步变化。
-                foreach (var (period, name) in new[] { ("今日", "stacked-chart-day-fixture.png"), ("本月", "stacked-chart-month-fixture.png"), ("今年", "stacked-chart-year-fixture.png") })
+                foreach (var (period, selectorText, name) in new[] { ("今日", "日", "stacked-chart-day-fixture.png"),
+                    ("本月", "月", "stacked-chart-month-fixture.png"), ("今年", "年", "stacked-chart-year-fixture.png") })
                 {
                     var command = period == "今日" ? money.ShowDayBillingCommand : period == "本月" ? money.ShowMonthBillingCommand : money.ShowYearBillingCommand;
                     command.Execute(null);
                     money.RefreshAsync(false, CancellationToken.None).GetAwaiter().GetResult();
                     var panel = (FrameworkElement)moneyWindow.Content;
                     panel.Measure(new Size(1104, 760)); panel.Arrange(new Rect(0, 0, 1104, 760)); panel.UpdateLayout();
-                    var choice = Descendants<System.Windows.Controls.RadioButton>(panel).Single(r => r.Content?.ToString() == period);
-                    Assert.IsTrue(choice.IsChecked == true, $"切换后应高亮“{period}”。");
+                    var choice = Descendants<System.Windows.Controls.RadioButton>(panel).Single(r => r.Content?.ToString() == selectorText);
+                    Assert.IsTrue(choice.IsChecked == true, $"切换后应高亮“{selectorText}”。");
                     Assert.Contains(period + "至今覆盖", money.BillingCoverage);
                     var trend = (PCWatt.App.Controls.PowerTrend)moneyWindow.FindName("Trend");
                     Assert.IsTrue(trend.ActualHeight > 220, "图表应填满指标卡下方的空间。");
@@ -123,19 +130,31 @@ public sealed class WindowRenderTests
                     Assert.AreEqual(period == "今日" ? 12 : period == "本月" ? 24 : 10, trend.History.Buckets.Count);
                     Assert.IsNull(trend.History.Source);
                     Assert.IsTrue(trend.History.Buckets.All(b => b.Contributions.Count == 5));
-                    Assert.AreEqual(money.ChartRangeLabel, ((System.Windows.Controls.TextBlock)moneyWindow.FindName("ChartRangeLabel")).Text);
+                    Assert.AreEqual(money.SelectedRangeText, ((System.Windows.Controls.TextBlock)moneyWindow.FindName("RangeSelectionLabel")).Text);
+                    if (selectorText == "日")
+                    {
+                        var peer = UIElementAutomationPeer.CreatePeerForElement(trend)!;
+                        var details = (IValueProvider)peer.GetPattern(PatternInterface.Value)!;
+                        Assert.IsTrue(trend.Focusable && trend.SelectHistoryPoint(Key.Home));
+                        Assert.Contains("Wh", details.Value);
+                        var first = details.Value;
+                        Assert.IsTrue(trend.SelectHistoryPoint(Key.Right));
+                        Assert.AreNotEqual(first, details.Value);
+                        Assert.IsTrue(trend.SelectHistoryPoint(Key.Escape));
+                        Assert.AreEqual("", details.Value);
+                    }
                     var bitmap = new RenderTargetBitmap(1104, 760, 96, 96, PixelFormats.Pbgra32); bitmap.Render(panel);
                     var label = new DrawingVisual();
                     using (var draw = label.RenderOpen())
                         draw.DrawText(new FormattedText("界面预览 · 测试数据，非真实测量", System.Globalization.CultureInfo.GetCultureInfo("zh-CN"), FlowDirection.LeftToRight,
-                            new Typeface("Microsoft YaHei UI"), 12, Brushes.Gold, 1), new Point(809, 734));
+                            new Typeface("Microsoft YaHei UI"), 12, Brushes.DimGray, 1), new Point(151, 13));
                     bitmap.Render(label);
                     var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
                     using var file = File.Create(Path.Combine(directory, name)); encoder.Save(file);
                     var firstRecorded = trend.History.Buckets.First(b => b.Energy.CoveredDuration > TimeSpan.Zero);
                     var domain = PCWatt.App.Controls.PowerTrend.AxisEnd(trend.History, trend.TimeZone) - trend.History.Summary.Start;
                     var center = firstRecorded.Energy.Start + (firstRecorded.Energy.End - firstRecorded.Energy.Start) / 2;
-                    trend.SetHoverPosition(new Point(52 + (center - trend.History.Summary.Start).TotalSeconds / domain.TotalSeconds * (trend.ActualWidth - 80), trend.ActualHeight / 2));
+                    trend.SetHoverPosition(new Point(58 + (center - trend.History.Summary.Start).TotalSeconds / domain.TotalSeconds * (trend.ActualWidth - 88), trend.ActualHeight / 2));
                     panel.UpdateLayout();
                     var hover = new RenderTargetBitmap(1104, 760, 96, 96, PixelFormats.Pbgra32); hover.Render(panel); hover.Render(label);
                     var hoverEncoder = new PngBitmapEncoder(); hoverEncoder.Frames.Add(BitmapFrame.Create(hover));
@@ -185,20 +204,90 @@ public sealed class WindowRenderTests
                     panel.Measure(new Size(width, height)); panel.Arrange(new Rect(0, 0, width, height)); panel.UpdateLayout();
                     var trend = (PCWatt.App.Controls.PowerTrend)historyWindow.FindName("Trend");
                     Assert.AreEqual(mode.StartsWith("hour", StringComparison.Ordinal) ? EnergyPeriod.Hour : mode == "week" ? EnergyPeriod.Week : EnergyPeriod.Month, trend.History!.Period);
+                    if (mode == "historical-month")
+                    {
+                        Assert.AreEqual("2026年9月", ((System.Windows.Controls.TextBlock)historyWindow.FindName("RangeSelectionLabel")).Text);
+                        Assert.IsTrue(historyModel.CanReturnToCurrentRange);
+                    }
                     Assert.IsTrue(trend.ActualHeight >= 140);
                     Assert.IsTrue(trend.TranslatePoint(new Point(0, trend.ActualHeight), panel).Y < height - 30);
                     Assert.AreEqual(historyModel.BillingEnergy, "已记录 " + PCWatt.Core.Services.EnergyDisplay.Format(trend.History.Summary.KilowattHours) + " 度");
                     var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32); bitmap.Render(panel);
                     var label = new DrawingVisual(); using (var draw = label.RenderOpen())
                         draw.DrawText(new FormattedText("测试界面 · 模拟展示数据", System.Globalization.CultureInfo.GetCultureInfo("zh-CN"), FlowDirection.LeftToRight,
-                            new Typeface("Microsoft YaHei UI"), 11, Brushes.Goldenrod, 1), new Point(width - 200, height - 24));
+                        new Typeface("Microsoft YaHei UI"), 11, Brushes.DimGray, 1), new Point(151, 13));
                     bitmap.Render(label);
                     var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
                     using var file = File.Create(Path.Combine(directory, "history-" + mode + "-fixture.png")); encoder.Save(file);
                 }
+                historyModel.ShowDayBillingCommand.Execute(null);
+                historyModel.HistoryDate = new(2026, 10, 24);
+                var datePanel = (FrameworkElement)historyWindow.Content;
+                datePanel.Measure(new Size(960, 700)); datePanel.Arrange(new Rect(0, 0, 960, 700)); datePanel.UpdateLayout();
+                var datePicker = (System.Windows.Controls.DatePicker)historyWindow.FindName("HistoryDatePicker");
+                var dateInput = (System.Windows.Controls.Primitives.DatePickerTextBox)datePicker.Template.FindName("PART_TextBox", datePicker);
+                var dateLabel = (System.Windows.Controls.TextBlock)dateInput.Template.FindName("CompactDateText", dateInput);
+                Assert.AreEqual("26/10/24", dateLabel.Text);
+                Assert.AreEqual(Visibility.Visible, dateLabel.Visibility);
+                var dateHost = (System.Windows.Controls.ScrollViewer)dateInput.Template.FindName("PART_ContentHost", dateInput);
+                var dateTextSize = new FormattedText(dateInput.Text, System.Globalization.CultureInfo.GetCultureInfo("zh-CN"),
+                    FlowDirection.LeftToRight, new Typeface(dateInput.FontFamily, dateInput.FontStyle, dateInput.FontWeight, dateInput.FontStretch),
+                    dateInput.FontSize, Brushes.Black, 1);
+                Assert.IsTrue(dateHost.ViewportWidth >= dateTextSize.Width, $"编辑时应能显示完整日期，宽度 {dateHost.ViewportWidth}，文字 {dateTextSize.Width}。");
+                var dateFrame = (System.Windows.Controls.Border)datePicker.Template.FindName("Frame", datePicker);
+                var dateButtons = Descendants<System.Windows.Controls.Button>(dateFrame).ToArray();
+                var previousDay = dateButtons.Single(button => AutomationProperties.GetName(button) == "前一天");
+                var nextDay = dateButtons.Single(button => AutomationProperties.GetName(button) == "后一天");
+                var openCalendar = dateButtons.Single(button => AutomationProperties.GetName(button) == "打开日历");
+                Assert.HasCount(3, dateButtons);
+                foreach (var button in dateButtons)
+                {
+                    Assert.AreSame(dateFrame.Child, button.Parent, "三个日期按钮应位于同一个日期框内的同一层。");
+                    Assert.AreSame(openCalendar.Style, button.Style);
+                    Assert.AreEqual(openCalendar.RenderSize, button.RenderSize);
+                    Assert.AreEqual(new Thickness(0), button.BorderThickness);
+                }
+                Assert.IsFalse(nextDay.IsEnabled, "当天不能继续向后切换。");
+                var nextFace = (System.Windows.Controls.Panel)nextDay.Template.FindName("Face", nextDay);
+                Assert.AreEqual(Colors.Transparent, ((SolidColorBrush)nextFace.Background).Color, "禁用的日期按钮只降低图标对比度。");
+                historyModel.HistoryDate = new(2026, 10, 2);
+                datePanel.UpdateLayout();
+                Assert.AreEqual("26/10/2", dateLabel.Text);
+                previousDay.Command.Execute(null);
+                Assert.AreEqual(new DateTime(2026, 10, 1), datePicker.SelectedDate);
+                nextDay.Command.Execute(null);
+                Assert.AreEqual(new DateTime(2026, 10, 2), datePicker.SelectedDate);
+                datePanel.UpdateLayout();
+                var controls = new RenderTargetBitmap(960, 700, 96, 96, PixelFormats.Pbgra32);
+                controls.Render(datePanel);
+                var controlsEncoder = new PngBitmapEncoder(); controlsEncoder.Frames.Add(BitmapFrame.Create(controls));
+                using (var file = File.Create(Path.Combine(directory, "history-date-control-fixture.png"))) controlsEncoder.Save(file);
+
+                var calendarPopup = (System.Windows.Controls.Primitives.Popup)datePicker.Template.FindName("PART_Popup", datePicker);
+                var calendar = (System.Windows.Controls.Calendar)calendarPopup.Child;
+                calendar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                calendar.Arrange(new Rect(calendar.DesiredSize)); calendar.UpdateLayout();
+                var currentMonthDates = Descendants<System.Windows.Controls.Primitives.CalendarDayButton>(calendar)
+                    .Where(button => button.DataContext is DateTime date && date.Month == 10 && date.Year == 2026).ToArray();
+                Assert.HasCount(31, currentMonthDates);
+                Assert.IsTrue(currentMonthDates.All(button => new Rect(calendar.RenderSize)
+                    .Contains(new Rect(button.TranslatePoint(new Point(), calendar), button.RenderSize))), "展开的月份应完整显示所有日期。");
+                var unavailableDates = currentMonthDates.Where(button => button.IsBlackedOut).ToArray();
+                Assert.HasCount(7, unavailableDates);
+                Assert.IsTrue(unavailableDates.All(button => button.Opacity < 1), "未来日期应在月历中以较淡的文字显示。");
+                var calendarBitmap = new RenderTargetBitmap((int)Math.Ceiling(calendar.ActualWidth), (int)Math.Ceiling(calendar.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+                calendarBitmap.Render(calendar);
+                var calendarEncoder = new PngBitmapEncoder(); calendarEncoder.Frames.Add(BitmapFrame.Create(calendarBitmap));
+                using (var file = File.Create(Path.Combine(directory, "expanded-calendar-fixture.png"))) calendarEncoder.Save(file);
+
                 var popup = (System.Windows.Controls.Primitives.Popup)historyWindow.FindName("SensorPopup");
                 System.Windows.Data.BindingOperations.ClearBinding(popup, System.Windows.Controls.Primitives.Popup.IsOpenProperty);
                 popup.IsOpen = false; historyModel.IsSensorsOpen = true;
+                ((FrameworkElement)historyWindow.Content).UpdateLayout();
+                var toggle = (System.Windows.Controls.Primitives.ToggleButton)historyWindow.FindName("SensorToggle");
+                var toggleText = Descendants<System.Windows.Controls.TextBlock>(toggle).Single(t => t.Text == "硬件状态");
+                Assert.AreEqual(Color.FromRgb(0x07, 0x53, 0x3D), ((SolidColorBrush)toggleText.Foreground).Color,
+                    "打开硬件状态时，深绿文字应继承到浅绿选中面。");
                 var sensorPanel = (FrameworkElement)popup.Child; sensorPanel.DataContext = historyModel;
                 sensorPanel.Measure(new Size(440, 500)); sensorPanel.Arrange(new Rect(sensorPanel.DesiredSize)); sensorPanel.UpdateLayout();
                 Assert.HasCount(4, historyModel.SensorRows);
@@ -284,11 +373,21 @@ public sealed class WindowRenderTests
                 var gpuChart = (FrameworkElement)simpleWindow.FindName("Trend");
                 Assert.IsTrue(gpuChart.TranslatePoint(new Point(0, gpuChart.ActualHeight), gpuPanel).Y < 630,
                     "多设备选择在最小窗口中不应把功耗曲线挤出底部。");
-                var selectedCategory = Descendants<System.Windows.Controls.RadioButton>((FrameworkElement)simpleWindow.FindName("CategorySelector"))
-                    .Single(r => r.IsChecked == true);
+                var categorySelector = (FrameworkElement)simpleWindow.FindName("CategorySelector");
+                var categoryButtons = Descendants<System.Windows.Controls.RadioButton>(categorySelector).ToArray();
+                var categoryBounds = categoryButtons.Select(button => new Rect(button.TranslatePoint(new Point(), gpuPanel), button.RenderSize)).ToArray();
+                var devicePositions = renderedDevices.Select(button => new Rect(button.TranslatePoint(new Point(), gpuPanel), button.RenderSize)).ToArray();
+                var integratedDevice = renderedDevices.Single(button => AutomationProperties.GetName(button) == "集成显卡");
+                simpleModel.SelectDeviceCommand.ExecuteAsync(integratedDevice.CommandParameter).GetAwaiter().GetResult();
+                gpuPanel.UpdateLayout();
+                CollectionAssert.AreEqual(renderedDevices, Descendants<System.Windows.Controls.RadioButton>(deviceSelector).ToArray(), "切换显卡时应保留现有按钮。");
+                CollectionAssert.AreEqual(devicePositions, renderedDevices.Select(button => new Rect(button.TranslatePoint(new Point(), gpuPanel), button.RenderSize)).ToArray(),
+                    "切换显卡时两个按钮的位置和尺寸应保持一致。");
+                Assert.AreSame(integratedDevice, renderedDevices.Single(button => button.IsChecked == true));
+                var selectedCategory = categoryButtons.Single(r => r.IsChecked == true);
                 Assert.AreEqual("显卡", selectedCategory.Content?.ToString());
                 var selectedLabel = Descendants<System.Windows.Controls.TextBlock>(selectedCategory).Single(t => t.Text == "显卡");
-                Assert.AreEqual(Colors.White, ((SolidColorBrush)selectedLabel.Foreground).Color, "选中分段文字应继承白色前景。");
+                Assert.AreEqual(Color.FromRgb(0x07, 0x53, 0x3D), ((SolidColorBrush)selectedLabel.Foreground).Color, "选中分段应使用浅绿底与深绿字。");
                 var overviewButton = Descendants<System.Windows.Controls.Button>(gpuPanel)
                     .Single(b => Descendants<System.Windows.Controls.TextBlock>(b).Any(t => t.Text == "概览"));
                 var selectedIndicator = overviewButton.Template.FindName("Indicator", overviewButton) as System.Windows.Controls.Border
@@ -302,6 +401,10 @@ public sealed class WindowRenderTests
                 gpuBitmap.Render(gpuLabel);
                 var gpuEncoder = new PngBitmapEncoder(); gpuEncoder.Frames.Add(BitmapFrame.Create(gpuBitmap));
                 using (var gpuFile = File.Create(Path.Combine(directory, "simple-gpu-minimum-fixture.png"))) gpuEncoder.Save(gpuFile);
+                simpleModel.SelectCategoryCommand.ExecuteAsync("cpu").GetAwaiter().GetResult();
+                gpuPanel.UpdateLayout();
+                CollectionAssert.AreEqual(categoryBounds, categoryButtons.Select(button => new Rect(button.TranslatePoint(new Point(), gpuPanel), button.RenderSize)).ToArray(),
+                    "切换硬件类别时，主选项的位置和尺寸应保持一致。");
                 simpleWindow.Close();
                 var easyModel = HardwareViewModelTests.Create(new HardwareViewModelTests.FakeChannelDashboard(true));
                 var easyPreferences = new PCWatt.Infrastructure.Configuration.AppSettings();

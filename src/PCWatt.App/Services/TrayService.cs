@@ -21,11 +21,20 @@ public sealed class TrayService : IDisposable, IUserNotificationSink
         _sampling = sampling;
         _hoverText = hoverText ?? (() => "PC Watt · 等待硬件读数");
         _image = BrandIcon.TrayIcon();
-        var recent = new Forms.ToolStripMenuItem("显示最近功耗", null, (_, _) => open());
+        var recent = new Forms.ToolStripLabel("最近功耗：暂无有效记录");
         var pause = new Forms.ToolStripMenuItem("暂停记录");
-        pause.Click += async (_, _) => { try { await toggle(); } catch (Exception e) { reportError(e.Message); } };
-        _menu.Items.Add("打开主窗口", null, (_, _) => open());
+        var toggling = false;
+        pause.Click += async (_, _) =>
+        {
+            if (toggling) return;
+            toggling = true; pause.Enabled = false;
+            try { await toggle(); }
+            catch (Exception e) { reportError(e.Message); }
+            finally { toggling = false; if (!_disposed) pause.Enabled = true; }
+        };
         _menu.Items.Add(recent);
+        _menu.Items.Add(new Forms.ToolStripSeparator());
+        _menu.Items.Add("打开 PCWatt", null, (_, _) => open());
         _menu.Items.Add(pause);
         _menu.Items.Add("设置", null, (_, _) => settings());
         _menu.Items.Add(new Forms.ToolStripSeparator());
@@ -36,11 +45,13 @@ public sealed class TrayService : IDisposable, IUserNotificationSink
             var selected = selectedSource?.Invoke();
             var sample = selected is null ? sampling.LatestSample : coordinator?.LatestSamples.FirstOrDefault(s => s.Source == selected);
             var channel = coordinator?.Channels.FirstOrDefault(c => c.Id == sample?.Source);
-            var label = sample?.QualityFlags.HasFlag(PCWatt.Core.Models.PowerQualityFlags.Simulated) == true ? "模拟" : channel is null ? "单个组件" : channel.HardwareName + " / " + channel.Name;
-            recent.Text = sample?.HasUsablePower == true
-                ? $"最近：{sample.Watts:F1} W · {label} · {sample.Timestamp.ToLocalTime():MM-dd HH:mm:ss}"
+            var label = channel?.Kind == PCWatt.Core.Models.PowerComponentKind.WholePc ? "整机" : channel?.Name ?? "组件";
+            var quality = sample?.QualityFlags.HasFlag(PCWatt.Core.Models.PowerQualityFlags.Simulated) == true ? " · 模拟数据" :
+                sample?.IsEstimated == true ? " · 估算" : "";
+            recent.Text = sampling.IsPaused ? "记录已暂停" : sample?.HasUsablePower == true
+                ? $"最近{label}：{sample.Watts:F1} W{quality} · {sample.Timestamp.ToLocalTime():HH:mm}"
                 : "最近功耗：暂无有效记录";
-            pause.Text = sampling.IsPaused ? "恢复记录" : "暂停记录";
+            pause.Text = sampling.IsPaused ? "继续记录" : "暂停记录";
         };
         _icon = new Forms.NotifyIcon { Icon = _image, Text = "PC Watt · 硬件组件功率记录", ContextMenuStrip = _menu, Visible = true };
         _icon.DoubleClick += (_, _) => open();

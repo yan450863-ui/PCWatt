@@ -41,6 +41,7 @@ public partial class App : Application
         }
         try
         {
+            System.Windows.Forms.Application.EnableVisualStyles();
             var integrity = WindowsLaunchEnvironment.GetIntegrityLevel();
             StartupDiagnostics.Write($"startup background={e.Args.Contains("--background")}; integrity=0x{integrity:X}; base={AppContext.BaseDirectory}");
             WindowsLaunchEnvironment.Validate(integrity,
@@ -159,7 +160,7 @@ public partial class App : Application
                 _model = model;
                 if (_notificationStatus is not null) model.Settings.SetNotificationStatus(_notificationStatus);
                 if (_lastUiError is not null) model.ReportError(_lastUiError);
-                if (restoreStatus is not null) model.Settings.SetNotificationStatus(restoreStatus);
+                if (restoreStatus is not null) model.Settings.SetDataFeedback(restoreStatus);
                 if (!hasPrice) model.ShowSettingsCommand.Execute(null);
                 var window = new MainWindow(model, current.SamplingIntervalSeconds, current.MaximumIntegrationGapSeconds,
                     _sampling, () => _tray is not null && _preferences.Current.CloseToTray, ExitAsync, ReleaseMainWindow,

@@ -11,6 +11,18 @@ namespace PCWatt.Tests;
 public sealed class BackupAndRestoreTests
 {
     [TestMethod]
+    public void RestorePromptDefaultsToCancelAndLabelsTheReplacement()
+    {
+        var (page, replace) = PCWatt.App.Services.DataManagementActions.CreateRestoreConfirmation("example.pcwatt");
+        Assert.HasCount(2, page.Buttons);
+        Assert.AreSame(page.Buttons[0], page.DefaultButton);
+        Assert.AreSame(page.Buttons[1], replace);
+        Assert.AreEqual("替换并重启", replace.Text);
+        Assert.Contains("example.pcwatt", page.Text ?? "");
+        Assert.IsTrue(page.AllowCancel);
+    }
+
+    [TestMethod]
     public async Task OnlineWalSnapshotRestoresSamplesTariffsNotificationsAndSettingsAndKeepsSafetyBackup()
     {
         using var scope = new TemporaryRepository(); var repo = scope.Repository; await repo.InitializeAsync();

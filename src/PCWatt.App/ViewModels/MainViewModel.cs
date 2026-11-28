@@ -105,14 +105,15 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             NotifyAll();
             _ = RefreshAsync(false, CancellationToken.None);
         }
-        foreach (var name in new[] { nameof(ClockText), nameof(DateLabel), nameof(CurrentPower), nameof(PowerWatts), nameof(EstimateText), nameof(CpuTemperature), nameof(GpuTemperature), nameof(CpuTemperatureDetail), nameof(GpuTemperatureDetail),
+        foreach (var name in new[] { nameof(ClockText), nameof(DateLabel), nameof(CurrentPower), nameof(PowerWatts), nameof(EstimateText), nameof(CompactPowerHint),
+            nameof(LivePowerBadge), nameof(LivePowerAverageAndPeak), nameof(CpuTemperature), nameof(GpuTemperature), nameof(CpuTemperatureDetail), nameof(GpuTemperatureDetail),
             nameof(CpuUtilization), nameof(GpuUtilization), nameof(MemoryUtilization), nameof(CpuUtilizationValue), nameof(GpuUtilizationValue), nameof(MemoryUtilizationValue), nameof(UtilizationDetails), nameof(SensorRows), nameof(SensorStatus) })
             PropertyChanged?.Invoke(this, new(name));
     }
     public void ReportError(string message) { ErrorMessage = message; NotifyAll(); }
     public bool IsOverview { get; private set; } = true;
     public bool IsSettings => !IsOverview;
-    public string PageTitle => IsOverview ? "能耗概览" : "偏好设置";
+    public string PageTitle => IsOverview ? "概览" : "设置";
     public string PageSubtitle => IsOverview ? "整机功耗与电费 · 数据仅保存在本机" : "启动、记录频率与计费偏好";
     public string DateLabel => TimeZoneInfo.ConvertTime(_clock.UtcNow, _zone).ToString("M 月 d 日 · dddd", CultureInfo.GetCultureInfo("zh-CN"));
     public string ClockText => TimeZoneInfo.ConvertTime(_clock.UtcNow, _zone).ToString("HH:mm:ss");
@@ -212,16 +213,19 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public void UpdatePreferences(bool motion, int interval, int maximumGap)
     {
         MotionEnabled = motion;
-        SamplingCadence = "后台：" + RecordingModes.Description(interval);
+        SamplingCadence = RecordingModes.Description(interval);
         _staleAfter = TimeSpan.FromSeconds(Math.Max(maximumGap, interval * 3));
         Settings?.Notify();
         NotifyAll();
     }
-    public string SamplingButtonText => IsSampling ? "暂停记录" : "恢复记录";
+    public string SamplingButtonText => IsSampling ? "暂停记录" : "继续记录";
+    public string SamplingGlyph => IsSampling ? "\uE769" : "\uE768";
+    public string RecordingStatusLabel => IsSampling && !HasError ? $"{StatusText} · {SamplingCadence}" : StatusText;
     public string StatusText => ErrorMessage.Length > 0 ? "记录需要留意" : !IsSampling ? "已暂停" :
         !HasHardwareChannels ? "正在记录" : HardwareStatus.WholePc.State == HardwareReadinessState.Detecting ? "正在检测硬件" :
         HardwareStatus.WholePc.State != HardwareReadinessState.Ready ? "记录中 · 整机功率不可读" : "正在记录";
     public string ErrorMessage { get; private set; } = "";
+    public bool HasError => ErrorMessage.Length > 0;
     public string SourceText => _dashboard.SourceDisplayName;
     private PowerSample? Latest => _snapshot?.LatestSample;
     private bool Fresh => Latest is not null && _clock.UtcNow >= Latest.Timestamp && _clock.UtcNow - Latest.Timestamp <= _staleAfter;
@@ -263,6 +267,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         _refreshing = true;
         try
         {
+            if (IsHistoryMode && HistoryData is null && HasError) NotifyAll();
             do
             {
             _refreshAgain = false;

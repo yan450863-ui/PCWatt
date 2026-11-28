@@ -58,6 +58,33 @@ public sealed partial class MainViewModel
     public bool CanNextHistory => _period == BillingPeriod.Hour ? _historyDate is not null || _historyHour < 24 :
         _period == BillingPeriod.Month ? HistoryDate.Year != LatestHistoryDate.Year || HistoryDate.Month != LatestHistoryDate.Month :
         _period == BillingPeriod.Year ? HistoryDate.Year != LatestHistoryDate.Year : _historyDate is not null;
+    public bool CanReturnToCurrentRange => _historyDate is not null || IsHourPeriod && _historyHour < 24;
+    public bool ShowAggregateRange => IsMonthPeriod || IsYearPeriod || IsWeekPeriod;
+    public string PreviousRangeLabel => RelativeRangeLabel("前");
+    public string NextRangeLabel => RelativeRangeLabel("后");
+    private string RelativeRangeLabel(string direction) => direction + (_period switch
+    {
+        BillingPeriod.Hour => "一小时",
+        BillingPeriod.Week => "一周",
+        BillingPeriod.Month => "一个月",
+        BillingPeriod.Year => "一年",
+        _ => "一天"
+    });
+    public string SelectedRangeText
+    {
+        get
+        {
+            var date = HistoryDate;
+            return _period switch
+            {
+                BillingPeriod.Hour => _historyHour == 24 ? "最近 60 分钟" : $"{date:yyyy年M月d日} {_historyHour:00} 时",
+                BillingPeriod.Week => $"{date.AddDays(-6):yyyy年M月d日}–{date:M月d日}",
+                BillingPeriod.Month => $"{date:yyyy年M月}",
+                BillingPeriod.Year => $"{date:yyyy年}",
+                _ => $"{date:yyyy年M月d日}"
+            };
+        }
+    }
     public ICommand PreviousHistoryCommand => new RelayCommand(() => MoveHistory(-1));
     public ICommand NextHistoryCommand => new RelayCommand(() => { if (CanNextHistory) MoveHistory(1); });
     public ICommand CurrentHistoryCommand => new RelayCommand(() => { _historyDate = null; _historyHour = 24; _hourStartOverride = null; InvalidateHistory(); });

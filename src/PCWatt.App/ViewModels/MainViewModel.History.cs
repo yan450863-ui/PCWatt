@@ -1,3 +1,4 @@
+using System.Windows.Input;
 using PCWatt.Core.Abstractions;
 using PCWatt.Core.Models;
 using PCWatt.Core.Services;
@@ -11,6 +12,21 @@ public sealed partial class MainViewModel
     public TimeZoneInfo ChartTimeZone => _zone;
     public string ChartColor => SelectedCategoryKey switch { "gpu" => "#D69A58", "peripherals" => "#9A83BE", "other" => "#4E9A86", _ => "#0C6B4E" };
     public EnergyHistory? HistoryData { get; private set; }
+    public bool HistoryLoadFailed => IsHistoryMode && HistoryData is null && !_refreshing && HasError;
+    public string HistoryStatusText => HistoryLoadFailed ? "历史读取失败" : HistoryData is null ? "正在读取历史记录…" :
+        IsDayPeriod ? "当日暂无有效记录" : "该时段暂无有效记录";
+    public string TrendTitle => IsHistoryMode ? "耗电趋势" : "功率趋势";
+    public string TrendSourceLabel => IsWholePcView ? SelectedHardwareName : $"{SelectedCategoryLabel} · {SelectedHardwareName}";
+    public bool HasTrendCoverage => IsHistoryMode
+        ? HistoryData?.Summary.CoveredDuration > TimeSpan.Zero && (!HasBillingEnergy || !IsWholePcView && SelectedCategoryKey != "peripherals")
+        : TrendSamples.Any(s => s.HasUsablePower);
+    public string TrendCoverageLabel => $"图表覆盖 {ChartCoverageText}";
+    public string TrendFooterText => !IsHistoryMode ? ChartFooter :
+        HistoryData is { Summary.CoveredDuration.Ticks: > 0 } history
+            ? (history.Summary.ContainsSimulatedData ? "模拟数据 · " : history.Summary.IsEstimated ? "含估算 · " : "") + "缺失时段留空"
+            : "";
+    private ICommand? _retryHistoryCommand;
+    public ICommand RetryHistoryCommand => _retryHistoryCommand ??= new AsyncRelayCommand(_ => RefreshAsync(false, CancellationToken.None));
     public string ChartRangeLabel => !IsHistoryMode ? "最近 10 分钟" : _period switch
     {
         BillingPeriod.Hour => "小时 · 按分钟", BillingPeriod.Week => "七天 · 按天",
@@ -29,7 +45,7 @@ public sealed partial class MainViewModel
     public string HistoryFooter => HistoryData is not { } h ? ErrorMessage.Length > 0 ? "历史读取失败，请重试切换" : "正在读取历史记录…" :
         $"{TimeZoneInfo.ConvertTime(h.Summary.Start, _zone):MM-dd HH:mm} — {TimeZoneInfo.ConvertTime(h.Summary.End, _zone):MM-dd HH:mm}" +
         $" · {(h.Summary.IsEstimated ? "含估算 · " : "")}{(h.Summary.ContainsSimulatedData ? "模拟数据 · " : "")}缺失未补算";
-    public string HistoryAccessibilityName => $"{SelectedCategoryLabel}{ChartRangeLabel}耗电量图，单位度，悬停查看各硬件耗电";
+    public string HistoryAccessibilityName => IsHistoryMode ? $"{SelectedCategoryLabel}耗电趋势，{SelectedRangeText}" : $"{SelectedCategoryLabel}最近 10 分钟功率趋势";
     private static EnergyPeriod ToEnergyPeriod(BillingPeriod period) => period switch
     { BillingPeriod.Hour => EnergyPeriod.Hour, BillingPeriod.Week => EnergyPeriod.Week,
         BillingPeriod.Month => EnergyPeriod.Month, BillingPeriod.Year => EnergyPeriod.Year, _ => EnergyPeriod.Day };

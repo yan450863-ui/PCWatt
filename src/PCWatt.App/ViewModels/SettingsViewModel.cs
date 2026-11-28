@@ -22,6 +22,7 @@ public sealed partial class SettingsViewModel(Func<AppSettings> getSettings, Fun
     private AsyncRelayCommand? _enableCpuRead;
     public AsyncRelayCommand EnableCpuReadCommand => _enableCpuRead ??= new(async _ =>
     {
+        HasHardwareError = false;
         if (!HardwareStatus.CanRequestAdministrator)
         {
             HardwareFeedback = HardwareStatus.Cpu.Detail;
@@ -37,7 +38,7 @@ public sealed partial class SettingsViewModel(Func<AppSettings> getSettings, Fun
         if (requestAdministrator is not null) await requestAdministrator();
         HardwareFeedback = "已请求 Windows 授权；若取消，仍继续记录可读取的硬件。";
         Notify();
-    }, e => { HardwareFeedback = "授权未完成：" + e.Message; Notify(); });
+    }, e => { HasHardwareError = true; HardwareFeedback = "授权未完成：" + e.Message; Notify(); });
     public bool CloseToTray => getSettings().CloseToTray;
     public bool MotionEnabled => getSettings().MotionEnabled;
     public bool StartNotificationEnabled => getSettings().StartNotificationEnabled;
@@ -47,14 +48,16 @@ public sealed partial class SettingsViewModel(Func<AppSettings> getSettings, Fun
     public bool IsFive => IntervalSeconds == 5;
     public bool IsTen => IntervalSeconds == 10;
     public bool IsThirty => IntervalSeconds == 30;
-    public string Feedback { get; private set; } = "设置自动保存，仅保存在此设备。";
+    public string Feedback { get; private set; } = "";
+    public bool HasSettingsError { get; private set; }
     public string PriceInput { get; set; } = "";
     public DateTime? EffectiveDate { get; set; } = DateTime.Today;
     public IReadOnlyList<string> TariffHistory { get; private set; } = ["尚未配置电价，费用保持未知。"];
     public string TariffFeedback { get; private set; } = "首次可设置历史日期；后续新增版本从今天或未来生效。已有版本保留。";
+    public bool HasTariffError { get; private set; }
     public bool NeedsPriceSetup { get; private set; }
     public string YesterdayDetails { get; private set; } = "点击刷新查看昨日覆盖率、估算说明与计价口径。";
-    public void SetNotificationStatus(string message) { Feedback = message; Notify(); }
+    public void SetNotificationStatus(string message) { Feedback = message; HasSettingsError = false; Notify(); }
     private AsyncRelayCommand? _load;
     public AsyncRelayCommand LoadDetailsCommand => _load ??= new(async _ =>
     {
@@ -65,6 +68,9 @@ public sealed partial class SettingsViewModel(Func<AppSettings> getSettings, Fun
     private AsyncRelayCommand? _saveTariff;
     public AsyncRelayCommand SaveTariffCommand => _saveTariff ??= new(async _ =>
     {
+        HasTariffError = false;
+        TariffFeedback = "正在保存电价…";
+        Notify();
         if (addTariff is null) throw new InvalidOperationException("电价服务未连接。");
         if (EffectiveDate is null) throw new ArgumentException("请选择电价生效日期。");
         // A comma cannot silently turn into a grouping separator and multiply the price.
@@ -76,7 +82,7 @@ public sealed partial class SettingsViewModel(Func<AppSettings> getSettings, Fun
         await ReloadTariffsAsync();
         if (priceChanged is not null) await priceChanged();
         Notify();
-    }, e => { TariffFeedback = e.Message; Notify(); });
+    }, e => { HasTariffError = true; TariffFeedback = e.Message; Notify(); });
 
     private async Task ReloadTariffsAsync()
     {
@@ -105,10 +111,13 @@ public sealed partial class SettingsViewModel(Func<AppSettings> getSettings, Fun
             "30" => current => current with { SamplingIntervalSeconds = 30 },
             _ => throw new ArgumentException("无法识别的设置项。")
         };
-        await update(change);
-        Feedback = "已保存 · 新设置已生效";
+        HasSettingsError = false;
+        Feedback = "正在保存…";
         Notify();
-    }, exception => { Feedback = $"保存失败：{exception.Message}"; Notify(); });
+        await update(change);
+        Feedback = "设置已保存";
+        Notify();
+    }, exception => { HasSettingsError = true; Feedback = $"保存失败：{exception.Message}"; Notify(); });
 
     public void Notify() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
 }

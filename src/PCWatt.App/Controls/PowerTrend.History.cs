@@ -9,7 +9,9 @@ namespace PCWatt.App.Controls;
 public sealed partial class PowerTrend
 {
     public static readonly DependencyProperty HistoryProperty = DependencyProperty.Register(nameof(History), typeof(EnergyHistory), typeof(PowerTrend),
-        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, (d, _) => { var chart = (PowerTrend)d; chart._hoverX = null; chart.ToolTip = null; }));
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, HistoryChanged));
+    public static readonly DependencyProperty HistoryStatusTextProperty = DependencyProperty.Register(nameof(HistoryStatusText), typeof(string), typeof(PowerTrend),
+        new FrameworkPropertyMetadata("正在读取历史记录…", FrameworkPropertyMetadataOptions.AffectsRender));
     public static readonly DependencyProperty IsHistoryModeProperty = DependencyProperty.Register(nameof(IsHistoryMode), typeof(bool), typeof(PowerTrend),
         new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender, MotionChanged));
     public static readonly DependencyProperty TimeZoneProperty = DependencyProperty.Register(nameof(TimeZone), typeof(TimeZoneInfo), typeof(PowerTrend),
@@ -18,6 +20,7 @@ public sealed partial class PowerTrend
         new FrameworkPropertyMetadata("#0C6B4E", FrameworkPropertyMetadataOptions.AffectsRender));
     public string HistoryColor { get => (string)GetValue(HistoryColorProperty); set => SetValue(HistoryColorProperty, value); }
     public EnergyHistory? History { get => (EnergyHistory?)GetValue(HistoryProperty); set => SetValue(HistoryProperty, value); }
+    public string HistoryStatusText { get => (string)GetValue(HistoryStatusTextProperty); set => SetValue(HistoryStatusTextProperty, value); }
     public bool IsHistoryMode { get => (bool)GetValue(IsHistoryModeProperty); set => SetValue(IsHistoryModeProperty, value); }
     public TimeZoneInfo TimeZone { get => (TimeZoneInfo)GetValue(TimeZoneProperty); set => SetValue(TimeZoneProperty, value); }
 
@@ -26,7 +29,7 @@ public sealed partial class PowerTrend
     public static string ContributionColor(EnergyPart part) => part switch
     { EnergyPart.Cpu => "#4F86C6", EnergyPart.Gpu => "#D69A58", EnergyPart.Memory => "#4E9A86", EnergyPart.Storage => "#4E9A86", EnergyPart.Other => "#4E9A86", EnergyPart.Peripheral => "#9A83BE", _ => "#AEB8B2" };
 
-    public static string HistoryTooltip(EnergyBucket bucket, TimeZoneInfo zone)
+    public static string HistoryTooltip(EnergyBucket bucket, TimeZoneInfo zone, bool useWattHours = false)
     {
         var e = bucket.Energy;
         var start = TimeZoneInfo.ConvertTime(e.Start, zone);
@@ -34,11 +37,12 @@ public sealed partial class PowerTrend
         var range = start.Date == end.Date ? $"{start:MM-dd HH:mm} — {end:HH:mm}" : $"{start:MM-dd HH:mm} — {end:MM-dd HH:mm}";
         if (zone.IsAmbiguousTime(start.DateTime) || zone.IsAmbiguousTime(end.DateTime))
             range = $"{start:MM-dd HH:mm zzz} — {end:HH:mm zzz}";
-        var value = e.CoveredDuration > TimeSpan.Zero ? $"耗电 {EnergyDisplay.Format(e.KilowattHours)} 度" : "耗电未知";
+        string EnergyValue(decimal kwh) => useWattHours ? $"{EnergyDisplay.Format(kwh * 1000m)} Wh" : $"{EnergyDisplay.Format(kwh)} 度";
+        var value = e.CoveredDuration > TimeSpan.Zero ? $"耗电 {EnergyValue(e.KilowattHours)}" : "耗电未知";
         var status = e.ContainsSimulatedData ? " · 模拟数据" : e.IsEstimated ? " · 估算" : "";
         var parts = DisplayContributions(bucket);
         var details = parts.Count > 0 ? string.Join("\n", parts.Select(p =>
-            $"{ContributionName(p.Part)}  {EnergyDisplay.Format(p.KilowattHours)} 度")) :
+            $"{ContributionName(p.Part)}  {EnergyValue(p.KilowattHours)}")) :
             AverageWatts(e) is { } watts ? $"平均功率 {watts:0.0} W" : "";
         return $"{range}\n{value}{status}" + (details.Length > 0 ? "\n" + details : "");
     }
@@ -56,44 +60,53 @@ public sealed partial class PowerTrend
         return result;
     }
 
-    private void RenderHistory(DrawingContext dc)
+    private static (double Step, double Scale) HistoryAxis(IReadOnlyList<EnergyBucket> buckets)
     {
-        dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
-        var plot = new Rect(52, 30, Math.Max(1, ActualWidth - 80), ActualHeight - 64);
-        var buckets = History?.Buckets ?? [];
         var peak = buckets.Where(b => b.Energy.CoveredDuration > TimeSpan.Zero).Select(b => (double)b.Energy.KilowattHours).DefaultIfEmpty(0).Max();
         var raw = peak > 0 ? Math.Max(peak * 1.06 / 4, 0.000001) : 0.01;
         var power = Math.Pow(10, Math.Floor(Math.Log10(raw)));
         var scaled = raw / power;
         var step = new[] { 1d, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10 }.First(n => n >= scaled) * power;
         var axisScale = step < 0.01 ? 1000d : 1d;
-        step = Math.Ceiling(step * axisScale * 100) / (axisScale * 100);
+        return (Math.Ceiling(step * axisScale * 100) / (axisScale * 100), axisScale);
+    }
+
+    private void RenderHistory(DrawingContext dc)
+    {
+        dc.DrawRectangle(SystemParameters.HighContrast ? SystemColors.WindowBrush : Brushes.Transparent, null, new Rect(RenderSize));
+        var plot = new Rect(58, 29, Math.Max(1, ActualWidth - 88), ActualHeight - 59);
+        var buckets = History?.Buckets ?? [];
+        var (step, axisScale) = HistoryAxis(buckets);
         var maximum = step * 4;
-        var muted = Brush("#52625A");
-        Label(dc, axisScale == 1 ? "度（kWh）" : "瓦时（Wh）", new(0, 0), muted, 9);
+        var muted = SystemParameters.HighContrast ? SystemColors.WindowTextBrush : Brush("#595959");
+        Label(dc, axisScale == 1 ? "度（kWh）" : "瓦时（Wh）", new(4, 2), muted, 11);
         var legend = buckets.SelectMany(DisplayContributions).Select(p => p.Part).Distinct().OrderBy(ContributionOrder).ToArray();
         var legendX = plot.Left + 18;
         foreach (var part in legend)
         {
-            dc.DrawRoundedRectangle(Brush(ContributionColor(part)), null, new Rect(legendX, 3, 8, 8), 2, 2);
-            Label(dc, ContributionName(part), new(legendX + 16, 0), Brush("#475569"), 10.5);
+            dc.DrawRoundedRectangle(Brush(ContributionColor(part)), null, new Rect(legendX, 6, 8, 8), 2, 2);
+            Label(dc, ContributionName(part), new(legendX + 14, 2), muted, 11);
             legendX += part == EnergyPart.Unattributed ? 88 : 78;
         }
         var lineLegendX = Math.Max(legendX + 6, plot.Right - 95);
-        dc.DrawLine(new Pen(Brush("#287F77"), 1.6), new(lineLegendX, 7), new(lineLegendX + 16, 7));
-        Label(dc, "总耗电", new(lineLegendX + 22, 0), Brush("#52625A"), 9);
+        if (buckets.Count > 0)
+        {
+            dc.DrawLine(new Pen(SystemParameters.HighContrast ? SystemColors.HighlightBrush : Brush(HistoryColor), 1.6),
+                new(lineLegendX, 10), new(lineLegendX + 16, 10));
+            Label(dc, History?.Source is null ? "总耗电" : "所选部件", new(lineLegendX + 22, 2), muted, 11);
+        }
         for (var i = 0; i <= 4; i++)
         {
             var y = plot.Bottom - plot.Height * i / 4;
-            dc.DrawLine(new Pen(Brush(i == 0 ? "#D8DEDA" : "#EDF0EC"), 0.8), new(plot.Left, y), new(plot.Right, y));
-            Label(dc, (step * i * axisScale).ToString("F2", CultureInfo.CurrentCulture), new(0, y - 6), muted, 9);
+            dc.DrawLine(new Pen(SystemParameters.HighContrast ? SystemColors.GrayTextBrush : Brush(i == 0 ? "#C8C8C8" : "#E8E8E8"), 0.8), new(plot.Left, y), new(plot.Right, y));
+            Label(dc, (step * i * axisScale).ToString("F2", CultureInfo.CurrentCulture), new(4, y - 7), muted, 11);
         }
         var axisStart = History?.Summary.Start ?? DateTimeOffset.MinValue;
         var axisEnd = History is null ? axisStart.AddDays(1) : AxisEnd(History, TimeZone);
         double X(DateTimeOffset t) => plot.Left + (t - axisStart).TotalSeconds / (axisEnd - axisStart).TotalSeconds * plot.Width;
         double Center(EnergyBucket b) => (X(b.Energy.Start) + X(b.Energy.End)) / 2;
         var lineColor = History?.Source is null ? "#0C6B4E" : HistoryColor;
-        var trendPen = new Pen(Brush(lineColor), 2.1) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        var trendPen = new Pen(SystemParameters.HighContrast ? SystemColors.HighlightBrush : Brush(lineColor), 2.1) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
         foreach (var run in HistoryLineRuns(buckets))
         {
             var points = run.Select(i => new Point(Center(buckets[i]), plot.Bottom - (double)buckets[i].Energy.KilowattHours / maximum * plot.Height)).ToArray();
@@ -122,30 +135,31 @@ public sealed partial class PowerTrend
             var stride = Math.Max(1, (int)Math.Ceiling(buckets.Count / 24d));
             for (var j = 0; j < points.Length; j++)
                 if (run[j] % stride == 0 || j == points.Length - 1)
-                    dc.DrawEllipse(Brush(lineColor), new Pen(Brush("#FFFFFF"), 1.3), points[j], 2.9, 2.9);
+                    dc.DrawEllipse(trendPen.Brush, new Pen(SystemParameters.HighContrast ? SystemColors.WindowBrush : Brush("#FFFFFF"), 1.3), points[j], 2.9, 2.9);
         }
         if (History is { } history)
             foreach (var tick in AxisTicks(history, TimeZone))
             {
                 var tickX = X(tick.Time);
                 dc.DrawLine(new Pen(Brush("#CBD5E1"), 1), new(tickX, plot.Bottom), new(tickX, plot.Bottom + 4));
-                Label(dc, tick.Label, new(tickX - tick.Label.Length * 2.7, plot.Bottom + 12), muted, 10);
+                Label(dc, tick.Label, new(tickX - tick.Label.Length * 2.7, plot.Bottom + 9), muted, 11);
             }
         if (!buckets.Any(b => b.Energy.CoveredDuration > TimeSpan.Zero))
         {
-            var message = History is null ? "正在读取对应时段…" : "该时段暂无有效记录";
-            Label(dc, message, new(plot.Left + 18, plot.Top + plot.Height / 2 - 12), Brush("#57605B"), 12);
-            Label(dc, "未知时段保留为空，不按零耗电补齐", new(plot.Left + 18, plot.Top + plot.Height / 2 + 10), muted, 10);
+            Label(dc, HistoryStatusText, new(plot.Left + 18, plot.Top + plot.Height / 2 - 10), muted, 14);
         }
-        if (_hoverX is not { } x || x < plot.Left || x > plot.Right || buckets.Count == 0) return;
-        var selected = buckets.FirstOrDefault(b => x >= X(b.Energy.Start) && x <= X(b.Energy.End));
+        var mouseIsOnPlot = _hoverX is { } x && x >= plot.Left && x <= plot.Right;
+        var selected = mouseIsOnPlot
+            ? buckets.FirstOrDefault(b => _hoverPoint.X >= X(b.Energy.Start) && _hoverPoint.X <= X(b.Energy.End))
+            : IsKeyboardFocused ? KeyboardBucket : null;
         if (selected is null) return;
         var lineX = Center(selected);
         dc.DrawRectangle(Brush("#0B287F77"), null, new Rect(X(selected.Energy.Start), plot.Top, Math.Max(1, X(selected.Energy.End) - X(selected.Energy.Start)), plot.Height));
         dc.DrawLine(new Pen(Brush("#ACC9C3"), 0.8) { DashStyle = DashStyles.Dash }, new(lineX, plot.Top), new(lineX, plot.Bottom));
         if (selected.Energy.CoveredDuration > TimeSpan.Zero)
-            dc.DrawEllipse(Brush("#FFFFFF"), new Pen(Brush(lineColor), 1.8),
+            dc.DrawEllipse(SystemParameters.HighContrast ? SystemColors.WindowBrush : Brush("#FFFFFF"), new Pen(trendPen.Brush, 1.8),
                 new(lineX, plot.Bottom - (double)selected.Energy.KilowattHours / maximum * plot.Height), 4, 4);
-        DrawHistoryHover(dc, selected, _hoverPoint);
+        var location = mouseIsOnPlot ? _hoverPoint : new Point(lineX, plot.Bottom - 4);
+        DrawHistoryHover(dc, selected, location, axisScale == 1000d);
     }
 }

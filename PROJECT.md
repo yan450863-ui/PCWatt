@@ -1,7 +1,7 @@
 # PC Watt
 
 - 项目版本：0.3.3-preview.2（已公开预览版）
-- 最近实质修改日期：2026-11-28
+- 最近实质修改日期：2026-11-29
 - 公开仓库：https://github.com/yan450863-ui/PCWatt
 - 已发布：https://github.com/yan450863-ui/PCWatt/releases/tag/v0.3.3-preview.2
 
@@ -10,6 +10,10 @@
 本地优先的 Windows 10/11 功耗与电费查看器，使用 C#、WPF、.NET 10、MVVM 和 SQLite。当前已接入真实 CPU/GPU 功率传感器；可读项目取决于硬件及现有权限，组件遥测不等于整机实测。
 
 ## 当前进度
+
+- 2026-11-29 修正硬件按钮在切换时的位移。选中样式保持文字宽度，切换同类设备时复用原按钮。历史日期框内的前后箭头和日历入口共用图标尺寸与反馈，禁用时仅将图标置灰。同步 GitHub 前运行全部 349 项 Release 测试，均通过。本机测试报告位于 `artifacts/ui-jian-controls-validation/jian-github-full.trx`，日期栏截图位于同目录的 `history-toolbar.png`。
+
+- 2026-11-29 完成简系列界面改版。浅灰工作区与窄导航保留绿色焦点，概览区分所选时段电费与当前功率，趋势支持键盘逐点读数，设置增加四组直达入口，恢复确认明确「替换并重启」。历史日期按 `26/10/2` 的格式显示，月历完整展示当月日期并标出未来不可选日期。本机的界面验证与截图见 `artifacts/ui-jian-validation/README.md`。
 
 - 2026-11-28 已发布 0.3.3-preview.2，标签指向源码提交 `eab4eca0e0c77adeffe79e0e6b834a09709d7069`；348 项 Release 测试、隔离安装/卸载、自带运行时和 SQLite 检查通过，ZIP 无个人数据，四个附件远端校验一致。见 [发布验证](docs/VALIDATION-GITHUB-0.3.3-preview.2.md)。旧构建与预览共 23 项、约 1.26 GB 已保留归档，清单在 `废弃文件/2026-11-28/整理清单.md`。
 
@@ -20,7 +24,7 @@
 - 2026-11-28 已按用户确认的方案 B 落地深墨绿侧栏、浅灰工作区、深绿电费卡与白色功率/图表面板；删除页头副标题、重复标题和宣传性说明，部件选择器保留一处。按钮、导航、设置控件的普通/悬停/选中/禁用与键盘焦点状态已统一，图表小字加深。Release 构建及 17 项针对性测试通过，子代理已检查默认、最小、多显卡、小时图与设置截图。根目录启动入口已对应新版构建，0.3.3-preview.2 已公开发布，四个附件的服务端 SHA256 已核对。[实现预览](artifacts/ui-research-2026-11-27/pcwatt-direction-b-implemented-2026-11-28.jpg)、[原效果图](artifacts/ui-research-2026-11-27/pcwatt-direction-b-v1-original.png)、[验证记录](docs/VALIDATION-UI-DIRECTION-B.md)。截图使用固定测试数据。
 - 0.3.3-preview.1 已发布为公开预览版；加入 PawnIO 故障分类、CPU/显卡/整机状态显示、手动重新检测及诊断复制。驱动安装仍由用户主动打开官方页面并自行完成；检测不自动安装驱动、不上传信息，也不增加采样循环。全量 Release 测试 348 项通过，安装包与 ZIP 检查通过；详见[硬件诊断验证](docs/VALIDATION-HARDWARE-DIAGNOSTICS-2026-11-27.md)与[GitHub 发布记录](docs/VALIDATION-GITHUB-0.3.3-preview.1.md)。
 - 第一至第三阶段已实现：工程骨架、生命周期与设置、人民币电价历史和启动通知。
-- 当前界面采用方案 B：侧栏 `#18352E`、工作区 `#EDF1EF`、电费卡 `#0D5843`、强调色 `#0C6B4E`，保留双栏大数字、全宽趋势图、硬件状态弹层、自绘标题栏、Windows 11 圆角及底部状态栏。此前冷灰浅色版本的 QA 记录仍保留在 `design-qa.md`。
+- `main` 分支的简系列界面采用工作区 `#F5F5F5`、侧栏 `#F0F0F0` 和重点色 `#0C6B4E`，保留双栏指标、全宽趋势图、硬件状态弹层和自绘标题栏。0.3.3-preview.2 发行包使用方案 B 的深绿侧栏与电费卡，界面检查见 `design-qa.md`。
 - 本次重置的颜色、字号、按钮、分段切换、卡片、图表和悬停层统一由 `src/PCWatt.App/Themes/Theme.xaml` 管理；工作区共用规范 `D:\工作间\精简软件配色` 继续作为其他工具的可选参考，PCWatt 以本项目令牌为准。
 - 2026-11-27 已清理旧版构建和十月预览目录，约 603 MB 文件先归入待清理目录，2026-11-28 整理时移至 `废弃文件/2026-11-28/artifacts/待删除-2026-11-27`，未删除；当前构建、发布包、恢复备份和诊断资料未移动。
 - 首页按“部件分段 → 电费卡 + 功率卡 → 占满下方空间的图表”分层：小时 / 日 / 周 / 月 / 年电费共用强调卡；分段切换同时联动下方耗电波浪面积图。功率卡显示实时功率和最近十分钟平均/峰值，图表卡头部显示部件型号、周期与日期导航，底栏保留覆盖率；移除重复指标行以增加小窗口绘图区。硬件状态弹层包含占用、温度和显示器状态。
@@ -62,7 +66,7 @@
 ## 当前采用的方案
 
 - 工程与可运行版本集中放在 `D:\工作间\PCWatt`，沿用原有解决方案结构。
-- 本地工程入口：根目录 `启动.cmd` 调用 artifacts/build-ui-compact/bin/PCWatt.App/release/Launch.cmd，未构建时先执行独立目录的 Release 构建；该工程入口需要 .NET 10 SDK，已有构建运行需要对应 Desktop Runtime。
+- 本地工程入口：根目录 `启动.cmd` 调用 `artifacts/build-ui-jian-controls/bin/PCWatt.App/release/Launch.cmd`，没有构建时先以 .NET 10 SDK 构建。若托盘还运行着旧实例，从托盘退出后重新打开。公开安装包继续在 `artifacts/releases`。
 - 本地 0.3.3-preview.2 安装包和 ZIP 位于 `artifacts/releases/0.3.3-preview.2/`，0.3.3-preview.1 保留；0.3.2、0.3.1、0.3.0、0.2.0 旧版包保留，另有已公开的 v0.1.0。
 - 已公开 0.1.0 安装包：artifacts/releases/0.1.0/PCWatt-0.1.0-Setup-win-x64.exe，另有完整解压 ZIP、使用说明及 SHA256。安装版/解压版自带 .NET 10.0.12，直接运行 PCWatt.App.exe，无需单独安装运行时。旧预览目录和 ZIP 均保留。
 - 0.3.2 发布源码提交为 5f98fe85a6e3b44a20b1819d57b559e17657ecb6，四个附件的服务端 SHA256 已核对；发行记录见 docs/VALIDATION-GITHUB-0.3.2.md。

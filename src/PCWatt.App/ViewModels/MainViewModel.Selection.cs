@@ -19,6 +19,10 @@ public sealed partial class MainViewModel
         c.Kind == PowerComponentKind.WholePc ? c.Scope == "主机 + 外设" ? "主机 + 已配置外设" : "这台电脑 · 不含独立供电外设" : c.HardwareName : "等待读取";
     public string CompactDataBadge => IsSimulated ? "模拟数据" : FocusedChannel is null || !CurrentSourceReadable ? "暂无数据" : FocusedChannel.IsEstimated ? "估算" :
         FocusedChannel is { Kind: PowerComponentKind.Gpu, IsPrimary: false } ? "局部读数" : "传感器读数";
+    public string LivePowerHeading => IsWholePcView ? "当前整机功率" : $"当前{SelectedCategoryLabel}功率";
+    public string LivePowerBadge => PowerWatts is not null ? CompactDataBadge : "";
+    public string LivePowerAverageAndPeak => PowerWatts is not null && TrendSamples.Any(s => s.HasUsablePower)
+        ? $"近 10 分钟平均 {AveragePowerLabel} · 峰值 {PeakPowerLabel}" : "";
     public string CompactPowerHint => !IsSampling ? "已暂停 · 暂停时段不补算" : ErrorMessage.Length > 0 ? "读取中断 · 正在重试" :
         HasHardwareChannels && SelectedCategoryKey == "cpu" && HardwareStatus.Cpu.State != HardwareReadinessState.Ready ? HardwareStatus.Cpu.Summary :
         HasHardwareChannels && SelectedCategoryKey == "whole" && HardwareStatus.WholePc.State != HardwareReadinessState.Ready ? HardwareStatus.WholePc.Summary :
@@ -36,7 +40,7 @@ public sealed partial class MainViewModel
     public bool ShowHardwareHelp => IsSampling && HasHardwareChannels && (SelectedCategoryKey == "cpu" &&
         HardwareStatus.Cpu.State is not (HardwareReadinessState.Ready or HardwareReadinessState.Detecting) ||
         SelectedCategoryKey == "whole" && HardwareStatus.WholePc.State is not (HardwareReadinessState.Ready or HardwareReadinessState.Detecting));
-    public string HardwareHelpMessage => SelectedCategoryKey == "cpu" ? HardwareStatus.Cpu.Detail : HardwareStatus.WholePc.Detail;
+    public string HardwareHelpMessage => SelectedCategoryKey == "cpu" ? HardwareStatus.Cpu.Summary : $"{HardwareStatus.WholePc.Summary}，可用部件仍会记录。";
 
     private AsyncRelayCommand? _selectCategory;
     public AsyncRelayCommand SelectCategoryCommand => _selectCategory ??= new(async value =>
@@ -74,10 +78,13 @@ public sealed partial class MainViewModel
             if (!devices.Any(c => c.Id == channels.SelectedSourceId))
                 channels.SelectedSourceId = (devices.FirstOrDefault(c => c.HardwareName == selected?.HardwareName) ?? devices.FirstOrDefault())?.Id ?? "view:missing:" + _categoryKey;
             _hardwareSource = devices.FirstOrDefault(c => c.Id == channels.SelectedSourceId)?.Id;
-            var options = devices.Select((c, index) => new PowerDeviceOption(c.Id,
-                c.Kind == PowerComponentKind.Gpu ? AutomaticWholePcProfile.IsKnownIntegratedGpu(c.HardwareName) ? "集成显卡" : devices.Count(d => !AutomaticWholePcProfile.IsKnownIntegratedGpu(d.HardwareName)) > 1 ? $"显卡 {index + 1}" : "独立显卡" :
-                (PowerCategories.First(p => p.Key == _categoryKey).Name + " " + (index + 1)), c.HardwareName, c.Id == channels.SelectedSourceId)).ToArray();
-            if (!DeviceOptions.SequenceEqual(options)) DeviceOptions = options;
+            var options = devices.Select((c, index) => (c.Id,
+                Name: c.Kind == PowerComponentKind.Gpu ? AutomaticWholePcProfile.IsKnownIntegratedGpu(c.HardwareName) ? "集成显卡" : devices.Count(d => !AutomaticWholePcProfile.IsKnownIntegratedGpu(d.HardwareName)) > 1 ? $"显卡 {index + 1}" : "独立显卡" :
+                PowerCategories.First(p => p.Key == _categoryKey).Name + " " + (index + 1), Description: c.HardwareName)).ToArray();
+            if (!options.SequenceEqual(DeviceOptions.Select(c => (c.Id, c.Name, c.Description))))
+                DeviceOptions = options.Select(option => new PowerDeviceOption(option.Id, option.Name, option.Description)).ToArray();
+            foreach (var option in DeviceOptions)
+                option.SetSelected(option.Id == channels.SelectedSourceId);
         }
         foreach (var category in PowerCategories) category.SetSelected(category.Key == SelectedCategoryKey);
     }
@@ -114,4 +121,18 @@ public sealed class PowerCategoryOption(string key, string name) : INotifyProper
     }
 }
 
-public sealed record PowerDeviceOption(string Id, string Name, string Description, bool IsSelected);
+public sealed class PowerDeviceOption(string id, string name, string description) : INotifyPropertyChanged
+{
+    public string Id => id;
+    public string Name => name;
+    public string Description => description;
+    public bool IsSelected { get; private set; }
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public void SetSelected(bool selected)
+    {
+        if (IsSelected == selected) return;
+        IsSelected = selected;
+        PropertyChanged?.Invoke(this, new(nameof(IsSelected)));
+    }
+}

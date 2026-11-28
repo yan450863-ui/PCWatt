@@ -15,7 +15,6 @@ public sealed partial class PowerTrend : FrameworkElement
     public static readonly DependencyProperty SeriesProperty = DependencyProperty.Register(nameof(Series), typeof(IReadOnlyList<PowerChartSeries>), typeof(PowerTrend), new PropertyMetadata(null, DataChanged));
     public static readonly DependencyProperty MotionEnabledProperty = DependencyProperty.Register(nameof(MotionEnabled), typeof(bool), typeof(PowerTrend), new PropertyMetadata(true, MotionChanged));
     public static readonly DependencyProperty IsRecordingProperty = DependencyProperty.Register(nameof(IsRecording), typeof(bool), typeof(PowerTrend), new PropertyMetadata(true, MotionChanged));
-    private static readonly DependencyProperty PulseProperty = DependencyProperty.Register("Pulse", typeof(double), typeof(PowerTrend), new FrameworkPropertyMetadata(0d, FrameworkPropertyMetadataOptions.AffectsRender));
     private static readonly DependencyProperty RevealProperty = DependencyProperty.Register("Reveal", typeof(double), typeof(PowerTrend), new FrameworkPropertyMetadata(1d, FrameworkPropertyMetadataOptions.AffectsRender));
     private double? _hoverX;
     private Point _hoverPoint;
@@ -33,7 +32,7 @@ public sealed partial class PowerTrend : FrameworkElement
         var timestamp = chart.DisplaySeries.SelectMany(s => s.Samples).MaxBy(s => s.Timestamp)?.Timestamp;
         if (chart._lastTimestamp is not null && timestamp > chart._lastTimestamp && chart.CanAnimate)
         {
-            var animation = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(500)) { FillBehavior = FillBehavior.Stop, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+            var animation = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150)) { FillBehavior = FillBehavior.Stop, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
             Timeline.SetDesiredFrameRate(animation, 30);
             chart.BeginAnimation(RevealProperty, animation);
         }
@@ -44,11 +43,7 @@ public sealed partial class PowerTrend : FrameworkElement
     private static void MotionChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) => ((PowerTrend)d).UpdateMotion();
     private void UpdateMotion()
     {
-        BeginAnimation(PulseProperty, null);
-        if (!CanAnimate) { BeginAnimation(RevealProperty, null); return; }
-        var pulse = new DoubleAnimation(0, 1, TimeSpan.FromSeconds(1.8)) { RepeatBehavior = RepeatBehavior.Forever };
-        Timeline.SetDesiredFrameRate(pulse, 24);
-        BeginAnimation(PulseProperty, pulse);
+        if (!CanAnimate) BeginAnimation(RevealProperty, null);
     }
     protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); SetHoverPosition(e.GetPosition(this)); }
     protected override void OnMouseLeave(MouseEventArgs e) { base.OnMouseLeave(e); SetHoverPosition(null); }
@@ -63,7 +58,16 @@ public sealed partial class PowerTrend : FrameworkElement
     {
         base.OnRender(dc);
         if (ActualWidth < 160 || ActualHeight < 80) return;
-        if (IsHistoryMode) { RenderHistory(dc); return; }
+        if (IsHistoryMode)
+        {
+            RenderHistory(dc);
+            if (IsKeyboardFocused)
+            {
+                var focusBrush = SystemParameters.HighContrast ? SystemColors.HighlightBrush : Brush("#0C6B4E");
+                dc.DrawRoundedRectangle(null, new Pen(focusBrush, 2), new Rect(1, 1, ActualWidth - 2, ActualHeight - 2), 6, 6);
+            }
+            return;
+        }
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
         var plot = new Rect(40, 12, ActualWidth - 54, ActualHeight - 38);
         var series = DisplaySeries.Select(s => s with { Samples = s.Samples.DistinctBy(p => p.Timestamp.UtcTicks).OrderBy(p => p.Timestamp).ToArray() }).ToArray();
@@ -118,8 +122,6 @@ public sealed partial class PowerTrend : FrameworkElement
                 if (run[^1] == item.Samples.LastOrDefault())
                 {
                     var tail = positions[^1];
-                    var pulse = (double)GetValue(PulseProperty);
-                    if (CanAnimate) dc.DrawEllipse(new SolidColorBrush(Color.FromArgb((byte)(40 * (1 - pulse)), color.R, color.G, color.B)), null, tail, 5 + 7 * pulse, 5 + 7 * pulse);
                     dc.DrawEllipse(Brush("#FFFFFF"), new Pen(penBrush, 1.8), tail, 3.4, 3.4);
                 }
             }

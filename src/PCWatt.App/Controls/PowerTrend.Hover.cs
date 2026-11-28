@@ -76,17 +76,18 @@ public sealed partial class PowerTrend
         return result;
     }
 
-    private void DrawHistoryHover(DrawingContext dc, EnergyBucket bucket, Point mouse)
+    private void DrawHistoryHover(DrawingContext dc, EnergyBucket bucket, Point mouse, bool useWattHours)
     {
-        var rows = HistoryTooltip(bucket, TimeZone).Split('\n');
-        var width = Math.Min(250, ActualWidth - 12);
+        var rows = HistoryTooltip(bucket, TimeZone, useWattHours).Split('\n');
+        var width = Math.Min(268, ActualWidth - 12);
         var spacing = Math.Min(21, Math.Max(10, (ActualHeight - 24) / rows.Length));
         var height = 20 + rows.Length * spacing;
         var left = Math.Clamp(mouse.X + 18, 6, Math.Max(6, ActualWidth - width - 6));
         var top = Math.Clamp(mouse.Y - height - 12, 2, Math.Max(2, ActualHeight - height - 2));
         var box = new Rect(left, top, width, height);
         dc.DrawRoundedRectangle(Brush("#0C24483F"), null, new Rect(left + 2, top + 4, width, height), 9, 9);
-        dc.DrawRoundedRectangle(Brush("#FFFFFF"), new Pen(Brush("#DCE6E1"), 1), box, 9, 9);
+        dc.DrawRoundedRectangle(SystemParameters.HighContrast ? SystemColors.WindowBrush : Brush("#FFFFFF"),
+            new Pen(SystemParameters.HighContrast ? SystemColors.WindowTextBrush : Brush("#D0D0D0"), 1), box, 9, 9);
         var parts = DisplayContributions(bucket);
         for (var i = 0; i < rows.Length; i++)
         {
@@ -94,7 +95,7 @@ public sealed partial class PowerTrend
             if (isPart) dc.DrawRoundedRectangle(Brush(ContributionColor(parts[i - 2].Part)), null,
                 new Rect(left + 14, top + 15 + i * spacing, 6, 6), 2, 2);
             Label(dc, rows[i], new(left + (isPart ? 26 : 14), top + 9 + i * spacing),
-                Brush(i == 1 ? "#285F55" : i == 0 ? "#52625A" : "#53645D"), Math.Min(i == 1 ? 12 : 10.5, spacing - 1));
+                SystemParameters.HighContrast ? SystemColors.WindowTextBrush : Brush(i == 1 ? "#171717" : "#595959"), Math.Min(i == 1 ? 13 : 12, spacing - 1));
         }
     }
 }

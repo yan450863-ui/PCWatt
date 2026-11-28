@@ -45,16 +45,51 @@ public sealed partial class MainViewModel
         // 今年的区间比今日/本月长，切过去时补一次读取；其余时间沿用普通刷新。
         if (_historyService is not null || period == BillingPeriod.Year && _billing is not null) _ = RefreshAsync(false, CancellationToken.None);
     }
-    private DailyEnergySnapshot? PeriodSnapshot => SelectedCategoryKey == "peripherals" && HistoryData is { Source: PeripheralPowerComposer.ViewSourceId } h
-        ? new(LocalTimeRules.DateAt(h.Summary.Start, _zone), h.Summary, null, h.Cost) : UsesCustomRange ? _rangeSnapshot : _period switch
+    private DailyEnergySnapshot? PeriodSnapshot
     {
-        BillingPeriod.Month => _billingSnapshot?.Month,
-        BillingPeriod.Year => _yearSnapshot,
-        _ => _billingSnapshot?.Today
-    };
+        get
+        {
+            if (SelectedCategoryKey == "peripherals" && IsHistoryMode)
+                return HistoryData is { Source: PeripheralPowerComposer.ViewSourceId } h
+                    ? new(LocalTimeRules.DateAt(h.Summary.Start, _zone), h.Summary, null, h.Cost) : null;
+            return UsesCustomRange ? _rangeSnapshot : _period switch
+            {
+                BillingPeriod.Month => _billingSnapshot?.Month,
+                BillingPeriod.Year => _yearSnapshot,
+                _ => _billingSnapshot?.Today
+            };
+        }
+    }
 
     public string BillingCost => Amount(PeriodSnapshot);
-    public string BillingHeading => SelectedCategoryKey == "peripherals" ? "外设电费" : "总电费";
+    public string BillingHeading => SelectedCategoryKey == "peripherals" ? "外设电费" : "整机电费";
+    private bool HasBillingEnergy => PeriodSnapshot?.Energy.CoveredDuration > TimeSpan.Zero;
+    public string BillingDisplayAmount => BillingCost switch
+    {
+        "—" => "—",
+        "< 0.01" => "< ¥0.01",
+        var cost => "¥" + cost
+    };
+    public string BillingDisplayBadge => HasBillingEnergy ? BillingBadge : "";
+    public string BillingSummary => PeriodSnapshot is { Energy.CoveredDuration.Ticks: > 0 } snapshot
+        ? $"{BillingEnergy} · 电费覆盖 {snapshot.Energy.Coverage:P1}" : "";
+    public bool CanShowYesterdayShortcut => IsHistoryMode && IsDayPeriod && _historyDate is null &&
+        !HasError && PeriodSnapshot is not null && !HasBillingEnergy;
+    public bool ShowTariffShortcut => HasBillingEnergy && BillingCost == "—";
+    public string BillingDisplayHint
+    {
+        get
+        {
+            var snapshot = PeriodSnapshot;
+            if (snapshot is null)
+                return HasError && !_refreshing ? "电费读取失败" : IsHistoryMode ? "正在读取电费…" : "暂无电费记录";
+            if (snapshot.Energy.CoveredDuration == TimeSpan.Zero)
+                return IsDayPeriod ? "当日暂无记录" : "该时段暂无记录";
+            if (ShowTariffShortcut)
+                return snapshot.Cost is not { Charges.Count: > 0 } ? "尚未设置适用电价" : "部分记录缺少适用电价";
+            return BillingHint == "按历史电价估算 · 元" ? "按历史电价估算 · 缺失未补算" : $"{BillingHint} · 缺失未补算";
+        }
+    }
     public string BillingBadge => SelectedCategoryKey == "peripherals" ? "外设估算" :
         PeriodSnapshot is not { } snapshot || snapshot.Energy.CoveredDuration == TimeSpan.Zero ? "暂无记录" :
         snapshot.Energy.IsEstimated ? "含估算" : "电源读数";

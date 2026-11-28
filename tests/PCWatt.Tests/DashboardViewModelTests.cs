@@ -47,7 +47,7 @@ public sealed class DashboardViewModelTests
         var model = Create(service, new FakeClock(TestData.Origin));
         model.ToggleSamplingCommand.Execute(null);
         Assert.IsFalse(model.IsSampling);
-        Assert.AreEqual("恢复记录", model.SamplingButtonText);
+        Assert.AreEqual("继续记录", model.SamplingButtonText);
         await model.RefreshAsync(model.IsSampling, CancellationToken.None);
         Assert.AreEqual(0, service.CaptureCount);
         model.ToggleSamplingCommand.Execute(null);

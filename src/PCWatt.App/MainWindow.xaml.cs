@@ -1,5 +1,9 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Threading;
 using PCWatt.App.ViewModels;
 using PCWatt.App.Services;
@@ -19,6 +23,7 @@ public partial class MainWindow : Window
     private CancellationTokenSource _presentationLifetime = new();
     private volatile bool _presenting;
     private readonly SemaphoreSlim _presentationGate = new(1);
+    private DateTime? _calendarThrough;
     private bool _allowClose;
 
     public MainWindow(MainViewModel viewModel, int samplingIntervalSeconds, int maximumGapSeconds,
@@ -28,6 +33,7 @@ public partial class MainWindow : Window
         Resources.MergedDictionaries.Add(new ResourceDictionary
             { Source = new Uri("pack://application:,,,/PCWatt.App;component/Themes/Theme.xaml", UriKind.Absolute) });
         InitializeComponent();
+        SensorPopup.CustomPopupPlacementCallback = PlaceSensorPopup;
         SourceInitialized += (_, _) => WindowAppearance.Apply(this);
         StateChanged += (_, _) => UpdateWindowChromeState();
         _viewModel = viewModel;
@@ -37,15 +43,17 @@ public partial class MainWindow : Window
         _exit = exit;
         _releaseView = releaseView;
         DataContext = viewModel;
+        UpdateHistoryCalendar();
         Trend.MaximumGapSeconds = maximumGapSeconds;
         viewModel.UpdatePreferences(viewModel.MotionEnabled, samplingIntervalSeconds, maximumGapSeconds);
         if (sampling is not null) sampling.StateChanged += OnSampleChanged;
-        _clockTimer.Tick += (_, _) => _viewModel.TickClock();
-        Loaded += async (_, _) => await RefreshAsync();
-        if (setupPrice) Loaded += (_, _) => Dispatcher.BeginInvoke(() =>
+        _clockTimer.Tick += (_, _) =>
         {
-            TariffEditorHeading.BringIntoView(); PriceInputBox.Focus();
-        });
+            _viewModel.TickClock();
+            UpdateHistoryCalendar();
+        };
+        Loaded += async (_, _) => await RefreshAsync();
+        if (setupPrice) Loaded += (_, _) => FocusSettingsSection(BillingSectionHeading, PriceInputBox);
         IsVisibleChanged += (_, _) => UpdateActivity();
         StateChanged += (_, _) => UpdateActivity();
         Activated += (_, _) => UpdateActivity();
@@ -86,8 +94,82 @@ public partial class MainWindow : Window
         var maximized = WindowState == WindowState.Maximized;
         // Segoe 图标：E922 最大化 / E923 还原。标题栏为自绘，需要手动同步字形。
         MaximizeGlyph.Text = maximized ? "\uE923" : "\uE922";
-        MaximizeButton.ToolTip = maximized ? "还原" : "最大化";
+        var label = maximized ? "还原" : "最大化";
+        MaximizeButton.ToolTip = label;
+        AutomationProperties.SetName(MaximizeButton, label);
     }
+
+    private void SettingsAnchorClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: FrameworkElement section }) FocusSettingsSection(section);
+    }
+
+    private void OpenTariffClick(object sender, RoutedEventArgs e)
+    {
+        _viewModel.ShowSettingsCommand.Execute(null);
+        FocusSettingsSection(BillingSectionHeading, PriceInputBox);
+    }
+
+    private void OpenHardwareClick(object sender, RoutedEventArgs e)
+    {
+        _viewModel.ShowSettingsCommand.Execute(null);
+        FocusSettingsSection(HardwareSectionHeading);
+    }
+
+    private void FocusSettingsSection(FrameworkElement heading, FrameworkElement? input = null)
+    {
+        _ = Dispatcher.InvokeAsync(() =>
+        {
+            if (!heading.IsVisible) return;
+            heading.BringIntoView();
+            (input ?? heading).Focus();
+        }, DispatcherPriority.Loaded);
+    }
+
+    private void HistoryCalendarOpened(object? sender, RoutedEventArgs e) => UpdateHistoryCalendar();
+
+    private void UpdateHistoryCalendar()
+    {
+        var today = _viewModel.LatestHistoryDate;
+        if (_calendarThrough == today) return;
+        _calendarThrough = today;
+        var monthEnd = new DateTime(today.Year, today.Month, DateTime.DaysInMonth(today.Year, today.Month));
+        HistoryDatePicker.BlackoutDates.Clear();
+        if (HistoryDatePicker.SelectedDate is { } selected && selected > today)
+            HistoryDatePicker.SetCurrentValue(DatePicker.SelectedDateProperty, today);
+        HistoryDatePicker.DisplayDateEnd = monthEnd;
+        if (today < monthEnd) HistoryDatePicker.BlackoutDates.Add(new CalendarDateRange(today.AddDays(1), monthEnd));
+    }
+
+    private void SensorPopupOpened(object? sender, EventArgs e)
+    {
+        if (SensorToggle.IsKeyboardFocused) SensorCloseButton.Focus();
+    }
+
+    private void SensorPopupClosed(object? sender, EventArgs e)
+    {
+        if (IsActive && _viewModel.IsOverview && SensorPopup.Child is UIElement { IsKeyboardFocusWithin: true })
+            SensorToggle.Focus();
+    }
+
+    private void SensorPopupKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape) return;
+        CloseSensorPopup();
+        e.Handled = true;
+    }
+
+    private void SensorCloseClick(object sender, RoutedEventArgs e) => CloseSensorPopup();
+
+    private void CloseSensorPopup()
+    {
+        _viewModel.IsSensorsOpen = false;
+        SensorToggle.Focus();
+    }
+
+    private CustomPopupPlacement[] PlaceSensorPopup(Size popup, Size anchor, Point offset) =>
+        [new(new Point(anchor.Width - popup.Width, anchor.Height + 6), PopupPrimaryAxis.Horizontal),
+         new(new Point(anchor.Width - popup.Width, -popup.Height - 6), PopupPrimaryAxis.Horizontal)];
 
     private bool Presenting => IsVisible && WindowState != WindowState.Minimized && IsActive;
     private void OnSampleChanged(object? sender, EventArgs e)
