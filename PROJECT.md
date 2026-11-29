@@ -1,15 +1,17 @@
 # PC Watt
 
-- 项目版本：0.3.3-preview.3（已公开预览版）
+- 项目版本：0.3.3-preview.4（已公开预览版）
 - 最近实质修改日期：2026-11-29
 - 公开仓库：https://github.com/yan450863-ui/PCWatt
-- 已发布：https://github.com/yan450863-ui/PCWatt/releases/tag/v0.3.3-preview.3
+- 已发布：https://github.com/yan450863-ui/PCWatt/releases/tag/v0.3.3-preview.4
 
 ## 项目简介
 
 本地优先的 Windows 10/11 功耗与电费查看器，使用 C#、WPF、.NET 10、MVVM 和 SQLite。当前已接入真实 CPU/GPU 功率传感器；可读项目取决于硬件及现有权限，组件遥测不等于整机实测。
 
 ## 当前进度
+
+- 2026-11-29 已公开发布 0.3.3-preview.4，包含首屏优化、分类配色、四行彩色托盘提示及日周月年周期栏。361 项 Release 测试、隔离安装与卸载通过，ZIP 的 522 个文件已校验，四个附件的 GitHub SHA256 已核对。见 [发布验证](docs/VALIDATION-GITHUB-0.3.3-preview.4.md)。
 
 - 2026-11-29 本地硬件分类行使用整机蓝、CPU 蓝、显卡橙、外设紫、其他青绿，托盘内存使用紫红。选中项为对应浅色底，文字和边框共用分类色表。托盘四行读数去掉 PCWatt 标题，鼠标悬停时按需创建彩色提示，离开、点击或打开主窗口时释放；键盘访问仍有纯文字提示。周期栏只保留日、周、月、年。相关 37 项测试通过，预览与测试报告位于 `artifacts/ui/tray-category-colors-fixture.png`、`artifacts/ui/history-date-control-fixture.png` 和 `artifacts/diagnostics/hardware-colors-2026-11-29/`。已检查默认尺寸渲染、颜色、无焦点抢占及负坐标副屏边界计算，系统托盘溢出区和多 DPI 实机悬停尚未逐一验证。
 
@@ -73,7 +75,7 @@
 
 - 工程与可运行版本集中放在 `D:\工作间\PCWatt`，沿用原有解决方案结构。
 - 本地工程入口：根目录 `启动.cmd` 调用 `artifacts/build-hardware-colors/bin/PCWatt.App/release/Launch.cmd`，没有构建时先以 .NET 10 SDK 构建。若托盘还运行着旧实例，从托盘退出后重新打开。公开安装包继续在 `artifacts/releases`。
-- 本地 0.3.3-preview.3 安装包和 ZIP 位于 `artifacts/releases/0.3.3-preview.3/`，历次发行包各自存放在 `artifacts/releases/` 的版本子目录中。
+- 本地 0.3.3-preview.4 安装包和 ZIP 位于 `artifacts/releases/0.3.3-preview.4/`，历次发行包各自存放在 `artifacts/releases/` 的版本子目录中。
 - 已公开 0.1.0 安装包：artifacts/releases/0.1.0/PCWatt-0.1.0-Setup-win-x64.exe，另有完整解压 ZIP、使用说明及 SHA256。安装版/解压版自带 .NET 10.0.12，直接运行 PCWatt.App.exe，无需单独安装运行时。旧预览目录和 ZIP 均保留。
 - 0.3.2 发布源码提交为 5f98fe85a6e3b44a20b1819d57b559e17657ecb6，四个附件的服务端 SHA256 已核对；发行记录见 docs/VALIDATION-GITHUB-0.3.2.md。
 - 本项目根目录已接入公开仓库 main，正常 git 操作在此执行；artifacts/releases/0.1.0/source 是首发时冻结的源码暂存，不作为后续日常开发目录。

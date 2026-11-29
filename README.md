@@ -6,17 +6,21 @@ PC Watt 是一个面向 Windows 的开源功耗与电费查看器。填写自己
 
 本地保存，无账号、无广告，不上传使用记录。界面保持简单，关闭后留在托盘继续记录。
 
-**[下载安装包（推荐）](https://github.com/yan450863-ui/PCWatt/releases/download/v0.3.3-preview.3/PCWatt-0.3.3-preview.3-Setup-win-x64.exe)** · [完整 ZIP](https://github.com/yan450863-ui/PCWatt/releases/download/v0.3.3-preview.3/PCWatt-0.3.3-preview.3-win-x64.zip) · [SHA256](https://github.com/yan450863-ui/PCWatt/releases/download/v0.3.3-preview.3/SHA256SUMS.txt) · [中文安装说明](https://github.com/yan450863-ui/PCWatt/releases/download/v0.3.3-preview.3/PCWatt-0.3.3-preview.3-Readme-zh-CN.txt) · [问题反馈](https://github.com/yan450863-ui/PCWatt/issues) · [使用说明](docs/INSTALLATION.txt)
+**[下载安装包（推荐）](https://github.com/yan450863-ui/PCWatt/releases/download/v0.3.3-preview.4/PCWatt-0.3.3-preview.4-Setup-win-x64.exe)** · [完整 ZIP](https://github.com/yan450863-ui/PCWatt/releases/download/v0.3.3-preview.4/PCWatt-0.3.3-preview.4-win-x64.zip) · [SHA256](https://github.com/yan450863-ui/PCWatt/releases/download/v0.3.3-preview.4/SHA256SUMS.txt) · [中文安装说明](https://github.com/yan450863-ui/PCWatt/releases/download/v0.3.3-preview.4/PCWatt-0.3.3-preview.4-Readme-zh-CN.txt) · [问题反馈](https://github.com/yan450863-ui/PCWatt/issues) · [使用说明](docs/INSTALLATION.txt)
 
-当前公开预览版为 **0.3.3-preview.3**。适用 Windows 10 1809 及以上或 Windows 11 x64。安装包已包含 .NET 10。[本版更新说明](docs/releases/0.3.3-preview.3.md)
+当前公开预览版为 **0.3.3-preview.4**。适用 Windows 10 1809 及以上或 Windows 11 x64。安装包已包含 .NET 10。[本版更新说明](docs/releases/0.3.3-preview.4.md)
 
-![PC Watt 简系列概览，图中为模拟展示数据](docs/images/overview-jian-fixture.png)
+![PC Watt 简系列概览，图中为模拟展示数据](docs/images/overview-hardware-colors-fixture.png)
 
 *界面预览使用明确标注的测试数据，下载版本会尝试读取本机可用硬件。*
 
+新版从托盘打开默认回到整机，先显示当前功率，再加载历史图表。硬件选项与托盘读数使用对应分类色，内存无可用温度时只显示占用率。
+
+![托盘悬停提示，测试数据](docs/images/tray-hardware-colors-fixture.png)
+
 ## 它能做什么
 
-- **把电费放在首页**：小时、日、周、月、年切换，日期栏查看历史和前后时段；图表与费用使用同一范围，历史费用按当时电价计算。
+- **把电费放在首页**：日、周、月、年切换，日期栏查看历史和前后时段；图表与费用使用同一范围，历史费用按当时电价计算。
 - **看清哪些部件在用电**：整机、CPU、显卡、外设、其他五项切换；图例、波浪分层和悬浮窗统一按 CPU、显卡、外设、其他排列，内存归入主机“其他”。主机自动识别，无需手动校准。
 - **顺手看看温度和占用**：显示 CPU / 显卡温度，以及 CPU / 显卡 / 内存占用率；读不到时保持未知。“更多传感器”可查看硬盘温度、风扇转速、CPU/显卡附加温度与读取状态。
 - **硬件故障更好排查**：设置页分别显示 CPU、显卡和整机状态；CPU 读取失败时区分 PawnIO 缺失、停止、接口不可用和权限不足，可手动重检测并复制诊断信息。软件不会自动安装驱动或上传诊断。
@@ -29,13 +33,13 @@ PC Watt 是一个面向 Windows 的开源功耗与电费查看器。填写自己
 
 ## 开始使用
 
-1. 双击下载的安装包开始安装。[PC Watt Windows x64 安装包](https://github.com/yan450863-ui/PCWatt/releases/download/v0.3.3-preview.3/PCWatt-0.3.3-preview.3-Setup-win-x64.exe)
+1. 双击下载的安装包开始安装。[PC Watt Windows x64 安装包](https://github.com/yan450863-ui/PCWatt/releases/download/v0.3.3-preview.4/PCWatt-0.3.3-preview.4-Setup-win-x64.exe)
 2. 打开 PC Watt，在设置里填写自己的电价（元/度）。
 3. 等待可用硬件读数并开始记录。需要完全退出时，从右下角托盘菜单选择“退出”。
 
 安装本身不需要管理员权限。默认启用登录自启动和启动时请求完整硬件读取，可分别在设置中关闭；完整硬件读取使用正常 Windows UAC 授权，取消后仍可记录可用项目。
 
-使用 ZIP 时，请解压完整目录后运行 `PCWatt.App.exe`。记录与设置仍存放在本地用户数据目录。[下载 Windows x64 ZIP](https://github.com/yan450863-ui/PCWatt/releases/download/v0.3.3-preview.3/PCWatt-0.3.3-preview.3-win-x64.zip)
+使用 ZIP 时，请解压完整目录后运行 `PCWatt.App.exe`。记录与设置仍存放在本地用户数据目录。[下载 Windows x64 ZIP](https://github.com/yan450863-ui/PCWatt/releases/download/v0.3.3-preview.4/PCWatt-0.3.3-preview.4-win-x64.zip)
 
 当前安装包未作代码签名，Windows 可能显示“未知发布者”或信誉提示。请认准本仓库 Releases，并使用附件 `SHA256SUMS.txt` 核对下载内容。
 
@@ -50,7 +54,7 @@ PC Watt 是一个面向 Windows 的开源功耗与电费查看器。填写自己
 - 图表显示记录到的有效区间。暂停、休眠或长时间缺失不补零、不用当前功率追算，已记录费用不等于全天完整费用。
 - 显示器状态来自 Windows 当前会话，不保证实体电源键或多屏逐台识别；未配置功率时不计费，手动估算不会随状态自动启停。
 
-波浪平滑只用于显示，不创建样本或填补缺失，真实积分结果保持不变。小时默认最近 60 分钟、按分钟汇总；历史小时可以指定日期和小时。日按小时、最近七天按天、自然月按天、自然年按月。未来时间留空；切换历史不影响当前功率卡或后台采样。夏令时的重复小时通过前后导航逐段访问，跳过的小时不可选。
+波浪平滑只用于显示，不创建样本或填补缺失，真实积分结果保持不变。日按小时、最近七天按天、自然月按天、自然年按月。未来时间留空；切换历史不影响当前功率卡或后台采样。
 
 更多传感器只展示当前读数，不保存温度/转速历史，不把它们换算成瓦数。零转速可能是停转或未连接的接口，不能据此推算耗电。硬盘温度并非每台设备都支持。
 
