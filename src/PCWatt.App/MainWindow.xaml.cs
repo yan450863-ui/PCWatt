@@ -22,7 +22,10 @@ public partial class MainWindow : Window
     private readonly CancellationTokenSource _lifetime = new();
     private CancellationTokenSource _presentationLifetime = new();
     private volatile bool _presenting;
-    private readonly SemaphoreSlim _presentationGate = new(1);
+    private bool _contentRendered;
+    private bool _refreshQueued;
+    private bool _refreshRunning;
+    private bool _refreshRequested;
     private DateTime? _calendarThrough;
     private bool _allowClose;
 
@@ -52,7 +55,7 @@ public partial class MainWindow : Window
             _viewModel.TickClock();
             UpdateHistoryCalendar();
         };
-        Loaded += async (_, _) => await RefreshAsync();
+        ContentRendered += (_, _) => { _contentRendered = true; RequestRefresh(); };
         if (setupPrice) Loaded += (_, _) => FocusSettingsSection(BillingSectionHeading, PriceInputBox);
         IsVisibleChanged += (_, _) => UpdateActivity();
         StateChanged += (_, _) => UpdateActivity();
@@ -175,28 +178,39 @@ public partial class MainWindow : Window
     private void OnSampleChanged(object? sender, EventArgs e)
     {
         if (!_presenting || !_viewModel.IsOverview || Dispatcher.HasShutdownStarted) return;
-        _ = Dispatcher.InvokeAsync(async () => { if (Presenting) await RefreshAsync(); });
+        _ = Dispatcher.InvokeAsync(RequestRefresh, DispatcherPriority.Background);
+    }
+    private void RequestRefresh()
+    {
+        if (!_contentRendered || !Presenting || !_viewModel.IsOverview || _lifetime.IsCancellationRequested) return;
+        if (_refreshRunning) { _refreshRequested = true; return; }
+        if (_refreshQueued) return;
+        _refreshQueued = true;
+        _ = Dispatcher.InvokeAsync(RefreshAsync, DispatcherPriority.Background);
     }
     private async Task RefreshAsync()
     {
+        _refreshQueued = false;
         if (!Presenting || !_viewModel.IsOverview || _lifetime.IsCancellationRequested) return;
+        _refreshRunning = true;
+        _refreshRequested = false;
         var token = _presentationLifetime.Token;
         try
         {
-            await _presentationGate.WaitAsync(token);
-            try
-            {
-                if (!Presenting) return;
-                await _viewModel.RefreshAsync(false, token);
-                if (_sampling?.LastError is { } error) _viewModel.ReportError(error);
-            }
-            finally { _presentationGate.Release(); }
+            await _viewModel.RefreshAsync(false, token);
+            if (!token.IsCancellationRequested && _sampling?.LastError is { } error) _viewModel.ReportError(error);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally
+        {
+            _refreshRunning = false;
+            if (_refreshRequested) RequestRefresh();
+        }
     }
     private void UpdateActivity()
     {
         if (_lifetime.IsCancellationRequested) return;
+        var wasPresenting = _presenting;
         _presenting = Presenting;
         if (Presenting && _presentationLifetime.IsCancellationRequested)
         {
@@ -207,7 +221,11 @@ public partial class MainWindow : Window
         _viewModel.SetQueryLifetime(_presentationLifetime.Token);
         _viewModel.SetPresentationActive(IsVisible && WindowState != WindowState.Minimized);
         _viewModel.SetForegroundActive(Presenting);
-        if (Presenting) { _clockTimer.Start(); _ = RefreshAsync(); }
+        if (Presenting)
+        {
+            _clockTimer.Start();
+            if (!wasPresenting) RequestRefresh();
+        }
         else _clockTimer.Stop();
     }
     private async void OnClosing(object? sender, CancelEventArgs e)

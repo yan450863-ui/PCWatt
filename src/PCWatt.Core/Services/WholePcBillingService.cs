@@ -35,7 +35,7 @@ public sealed class WholePcBillingService(IEnergyRepository repository, IPowerCh
             range.Start, range.End, zone, range.ObservedThrough), cancellationToken);
     }
 
-    public async Task<WholePcBillingOverview> GetOverviewAsync(CancellationToken cancellationToken = default)
+    public Task<WholePcBillingOverview> GetOverviewAsync(CancellationToken cancellationToken = default) => Task.Run(async () =>
     {
         var now = clock.UtcNow;
         var date = LocalTimeRules.DateAt(now, zone);
@@ -43,9 +43,9 @@ public sealed class WholePcBillingService(IEnergyRepository repository, IPowerCh
         var histories = await ReadAsync(monthStart, now, cancellationToken);
         var versions = await tariffs.ReadAsync(cancellationToken);
         var calculator = new WholePcBillingCalculator(maximumGap());
-        return new(calculator.Calculate(histories, versions, LocalTimeRules.DayStartUtc(date, zone), now, zone),
+        return new WholePcBillingOverview(calculator.Calculate(histories, versions, LocalTimeRules.DayStartUtc(date, zone), now, zone),
             calculator.Calculate(histories, versions, monthStart, now, zone));
-    }
+    }, cancellationToken);
 
     public async Task<DailyEnergySnapshot> GetDateAsync(DateOnly date, CancellationToken cancellationToken = default)
     {

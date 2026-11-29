@@ -11,6 +11,10 @@
 
 ## 当前进度
 
+- 2026-11-29 本地硬件分类行使用整机蓝、CPU 蓝、显卡橙、外设紫、其他青绿，托盘内存使用紫红。选中项为对应浅色底，文字和边框共用分类色表。托盘四行读数去掉 PCWatt 标题，鼠标悬停时按需创建彩色提示，离开、点击或打开主窗口时释放；键盘访问仍有纯文字提示。周期栏只保留日、周、月、年。相关 37 项测试通过，预览与测试报告位于 `artifacts/ui/tray-category-colors-fixture.png`、`artifacts/ui/history-date-control-fixture.png` 和 `artifacts/diagnostics/hardware-colors-2026-11-29/`。已检查默认尺寸渲染、颜色、无焦点抢占及负坐标副屏边界计算，系统托盘溢出区和多 DPI 实机悬停尚未逐一验证。
+
+- 2026-11-29 完成本地首屏加载优化。新建窗口默认整机概览，直接使用已有采样显示当前功率，首次绘制后再后台读取历史并合并重复刷新；关闭后取消查询、释放视图。按钮、导航、开关和焦点采用淡蓝色，托盘提示显示 CPU/显卡的占用率与温度，并增加内存占用率，有真实可用内存温度才显示温度。359 项 Release 测试通过。32 万条模拟记录的实际窗口首帧中位时间由 560 毫秒降至 140 毫秒，完整统计中位时间为 865 毫秒。测量条件及限制见[首屏验证](docs/VALIDATION-FOREGROUND-LOADING.md)。
+
 - 2026-11-29 已发布 0.3.3-preview.3。Windows x64 安装包和 ZIP 包含简系列界面、位置稳定的硬件选项和统一的历史日期栏。349 项 Release 测试及隔离安装、卸载均通过，GitHub 已核对四个附件的 SHA256。[发布验证](docs/VALIDATION-GITHUB-0.3.3-preview.3.md)
 
 - 2026-11-29 修正硬件按钮在切换时的位移。选中样式保持文字宽度，切换同类设备时复用原按钮。历史日期框内的前后箭头和日历入口共用图标尺寸与反馈，禁用时仅将图标置灰。同步 GitHub 前运行全部 349 项 Release 测试，均通过。本机测试报告位于 `artifacts/ui-jian-controls-validation/jian-github-full.trx`，日期栏截图位于同目录的 `history-toolbar.png`。
@@ -68,7 +72,7 @@
 ## 当前采用的方案
 
 - 工程与可运行版本集中放在 `D:\工作间\PCWatt`，沿用原有解决方案结构。
-- 本地工程入口：根目录 `启动.cmd` 调用 `artifacts/build-ui-jian-controls/bin/PCWatt.App/release/Launch.cmd`，没有构建时先以 .NET 10 SDK 构建。若托盘还运行着旧实例，从托盘退出后重新打开。公开安装包继续在 `artifacts/releases`。
+- 本地工程入口：根目录 `启动.cmd` 调用 `artifacts/build-hardware-colors/bin/PCWatt.App/release/Launch.cmd`，没有构建时先以 .NET 10 SDK 构建。若托盘还运行着旧实例，从托盘退出后重新打开。公开安装包继续在 `artifacts/releases`。
 - 本地 0.3.3-preview.3 安装包和 ZIP 位于 `artifacts/releases/0.3.3-preview.3/`，历次发行包各自存放在 `artifacts/releases/` 的版本子目录中。
 - 已公开 0.1.0 安装包：artifacts/releases/0.1.0/PCWatt-0.1.0-Setup-win-x64.exe，另有完整解压 ZIP、使用说明及 SHA256。安装版/解压版自带 .NET 10.0.12，直接运行 PCWatt.App.exe，无需单独安装运行时。旧预览目录和 ZIP 均保留。
 - 0.3.2 发布源码提交为 5f98fe85a6e3b44a20b1819d57b559e17657ecb6，四个附件的服务端 SHA256 已核对；发行记录见 docs/VALIDATION-GITHUB-0.3.2.md。

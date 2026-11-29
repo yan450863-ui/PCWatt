@@ -12,7 +12,7 @@ public sealed class ChannelDashboardService(IEnergyRepository repository, IPower
     private string? _selected;
     private bool _automaticSelection = true;
     public string? SelectedSourceId { get => _selected; set { _selected = value; _automaticSelection = value is null; } }
-    public IReadOnlyList<PowerChannel> Channels { get; private set; } = [];
+    public IReadOnlyList<PowerChannel> Channels { get; private set; } = sampling.Channels;
     public string? WholePcSourceId => wholePcSource?.Invoke() ?? Channels.FirstOrDefault(c => c.Kind == PowerComponentKind.WholePc)?.Id;
     public string SourceDisplayName => Channels.FirstOrDefault(c => c.Id == SelectedSourceId) is { } channel
         ? $"{channel.HardwareName} · {channel.Name}" : "等待读取硬件功率接口";
@@ -20,13 +20,19 @@ public sealed class ChannelDashboardService(IEnergyRepository repository, IPower
     public async Task RefreshChannelsAsync(CancellationToken cancellationToken = default)
     {
         var live = sampling.Channels;
-        var persisted = await catalog.ReadChannelsAsync(cancellationToken);
+        var (persisted, hasMock) = await Task.Run(async () =>
+        {
+            var saved = await catalog.ReadChannelsAsync(cancellationToken);
+            var mock = historicalMockSource is not null && (await repository.ReadWindowAsync(historicalMockSource,
+                DateTimeOffset.MinValue, DateTimeOffset.MinValue, cancellationToken)).Count > 0;
+            return (saved, mock);
+        }, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         var channels = live.Concat(persisted.Select(c => c with { Availability = PowerAvailability.Disconnected,
             Detail = "历史传感器，当前未连接；仍可查看已保存的数据。" }))
             .DistinctBy(c => c.Id).ToList();
-        if (historicalMockSource is not null && (await repository.ReadWindowAsync(historicalMockSource,
-            DateTimeOffset.MinValue, DateTimeOffset.MinValue, cancellationToken)).Count > 0)
-            channels.Add(new(historicalMockSource, "模拟历史", "历史演示数据", PowerComponentKind.Simulated,
+        if (hasMock)
+            channels.Add(new(historicalMockSource!, "模拟历史", "历史演示数据", PowerComponentKind.Simulated,
                 "模拟功率", PowerAvailability.Disconnected, "仅保留原有模拟记录，真实采集不会写入此来源。"));
         if (history is not null) channels.Add(OtherPowerView.Channel(PowerAvailability.Available));
         if (history is not null) channels.Add(PeripheralPowerComposer.ViewChannel);
@@ -42,8 +48,9 @@ public sealed class ChannelDashboardService(IEnergyRepository repository, IPower
         GetDateAsync(LocalTimeRules.DateAt(clock.UtcNow, zone), cancellationToken);
     public async Task<DailyEnergySnapshot> GetDateAsync(DateOnly date, CancellationToken cancellationToken = default)
     {
+        var requestedSource = SelectedSourceId;
         if (Channels.Count == 0) await RefreshChannelsAsync(cancellationToken);
-        var source = SelectedSourceId ?? "hardware:waiting";
+        var source = requestedSource ?? SelectedSourceId ?? "hardware:waiting";
         var channel = Channels.FirstOrDefault(c => c.Id == source);
         if (source is OtherPowerView.SourceId or PeripheralPowerComposer.ViewSourceId && history is not null)
         {
@@ -60,38 +67,44 @@ public sealed class ChannelDashboardService(IEnergyRepository repository, IPower
             return new(date, energy.Summary, latest, Channel: channel);
         }
         var usage = new DailyUsageService(repository, tariffs, clock, zone, source, maximumGap);
-        return (await usage.GetAsync(date, cancellationToken)) with { Channel = channel };
+        return (await Task.Run(() => usage.GetAsync(date, cancellationToken), cancellationToken)) with { Channel = channel };
     }
     public Task<DailyEnergySnapshot> CaptureAsync(CancellationToken cancellationToken = default) =>
         throw new InvalidOperationException("图表选择只影响查看，采样由唯一后台调度器负责。");
     public Task<IReadOnlyList<PowerSample>> GetRecentAsync(int count, CancellationToken cancellationToken = default) =>
         GetRecentForSourceAsync(SelectedSourceId ?? "hardware:waiting", count, cancellationToken);
-    public async Task<IReadOnlyList<PowerSample>> GetRecentForSourceAsync(string sourceId, int count, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<PowerSample>> GetRecentForSourceAsync(string sourceId, int count, CancellationToken cancellationToken = default)
     {
         var now = clock.UtcNow;
-        if (sourceId == PeripheralPowerComposer.ViewSourceId)
+        var channels = Channels;
+        var profile = currentProfile?.Invoke();
+        var gap = maximumGap();
+        return Task.Run<IReadOnlyList<PowerSample>>(async () =>
         {
-            var ids = Channels.Where(c => c.Kind == PowerComponentKind.Peripheral && c.Id != sourceId).Select(c => c.Id).ToArray();
-            var points = new List<PowerSample>();
-            foreach (var id in ids) points.AddRange(await repository.ReadWindowAsync(id, now.AddMinutes(-10), now, cancellationToken));
-            return points.Where(s => s.Timestamp >= now.AddMinutes(-10) && s.Timestamp <= now).GroupBy(s => s.Timestamp.UtcTicks)
-                .OrderBy(g => g.Key).Select(g => g.Count(s => s.HasUsablePower) == 1 ? g.Single(s => s.HasUsablePower) with { Source = sourceId } :
-                    g.First() with { Source = sourceId, Watts = null, QualityFlags = PowerQualityFlags.MissingPower }).TakeLast(count).ToArray();
-        }
-        if (sourceId == OtherPowerView.SourceId)
-        {
-            var components = new List<IReadOnlyList<PowerSample>>();
-            foreach (var channel in Channels.Where(c => !c.IsSimulated && c.Kind != PowerComponentKind.WholePc && c.Id != OtherPowerView.SourceId))
-                components.Add(await repository.ReadWindowAsync(channel.Id, now.AddMinutes(-10), now, cancellationToken));
-            var breakdown = new WholePcEnergyBreakdown(maximumGap(), Channels, components, currentProfile?.Invoke());
-            var whole = new List<PowerSample>();
-            foreach (var channel in Channels.Where(c => c.Kind == PowerComponentKind.WholePc))
-                whole.AddRange(await repository.ReadWindowAsync(channel.Id, now.AddMinutes(-10), now, cancellationToken));
-            return whole.Where(s => s.Timestamp >= now.AddMinutes(-10) && s.Timestamp <= now).OrderBy(s => s.Timestamp)
-                .GroupBy(s => s.Timestamp.UtcTicks).Select(g => g.Count() == 1 ? breakdown.OtherPower(g.Single()) :
-                    g.First() with { Source = sourceId, Watts = null, IsEstimated = true, QualityFlags = PowerQualityFlags.MissingPower }).TakeLast(count).ToArray();
-        }
-        var readings = await repository.ReadWindowAsync(sourceId, now.AddMinutes(-10), now, cancellationToken);
-        return readings.Where(s => s.Timestamp >= now.AddMinutes(-10) && s.Timestamp <= now).TakeLast(count).ToArray();
+            if (sourceId == PeripheralPowerComposer.ViewSourceId)
+            {
+                var ids = channels.Where(c => c.Kind == PowerComponentKind.Peripheral && c.Id != sourceId).Select(c => c.Id).ToArray();
+                var points = new List<PowerSample>();
+                foreach (var id in ids) points.AddRange(await repository.ReadWindowAsync(id, now.AddMinutes(-10), now, cancellationToken));
+                return points.Where(s => s.Timestamp >= now.AddMinutes(-10) && s.Timestamp <= now).GroupBy(s => s.Timestamp.UtcTicks)
+                    .OrderBy(g => g.Key).Select(g => g.Count(s => s.HasUsablePower) == 1 ? g.Single(s => s.HasUsablePower) with { Source = sourceId } :
+                        g.First() with { Source = sourceId, Watts = null, QualityFlags = PowerQualityFlags.MissingPower }).TakeLast(count).ToArray();
+            }
+            if (sourceId == OtherPowerView.SourceId)
+            {
+                var components = new List<IReadOnlyList<PowerSample>>();
+                foreach (var channel in channels.Where(c => !c.IsSimulated && c.Kind != PowerComponentKind.WholePc && c.Id != OtherPowerView.SourceId))
+                    components.Add(await repository.ReadWindowAsync(channel.Id, now.AddMinutes(-10), now, cancellationToken));
+                var breakdown = new WholePcEnergyBreakdown(gap, channels, components, profile);
+                var whole = new List<PowerSample>();
+                foreach (var channel in channels.Where(c => c.Kind == PowerComponentKind.WholePc))
+                    whole.AddRange(await repository.ReadWindowAsync(channel.Id, now.AddMinutes(-10), now, cancellationToken));
+                return whole.Where(s => s.Timestamp >= now.AddMinutes(-10) && s.Timestamp <= now).OrderBy(s => s.Timestamp)
+                    .GroupBy(s => s.Timestamp.UtcTicks).Select(g => g.Count() == 1 ? breakdown.OtherPower(g.Single()) :
+                        g.First() with { Source = sourceId, Watts = null, IsEstimated = true, QualityFlags = PowerQualityFlags.MissingPower }).TakeLast(count).ToArray();
+            }
+            var readings = await repository.ReadWindowAsync(sourceId, now.AddMinutes(-10), now, cancellationToken);
+            return readings.Where(s => s.Timestamp >= now.AddMinutes(-10) && s.Timestamp <= now).TakeLast(count).ToArray();
+        }, cancellationToken);
     }
 }

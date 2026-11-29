@@ -130,15 +130,16 @@ public partial class App : Application
                     () => _sampling.Channels.FirstOrDefault(c => c.Kind == PCWatt.Core.Models.PowerComponentKind.WholePc &&
                         c.Availability != PCWatt.Core.Models.PowerAvailability.Disconnected)?.Id ?? WholePcPowerEstimator.UnknownSourceId,
                     energyHistory, () => _preferences.Current.WholePcEstimate)
-                    { SelectedSourceId = current.SelectedPowerSource?.StartsWith("mock:", StringComparison.Ordinal) == true ? null : current.SelectedPowerSource };
+                    { SelectedSourceId = _sampling.Channels.FirstOrDefault(c => c.Kind == PCWatt.Core.Models.PowerComponentKind.WholePc &&
+                        c.Availability != PCWatt.Core.Models.PowerAvailability.Disconnected)?.Id };
                 var billing = new WholePcBillingService(buffered, repository, () => _sampling.Channels, tariffs, clock,
                     TimeZoneInfo.Local, () => TimeSpan.FromSeconds(_preferences.Current.MaximumIntegrationGapSeconds));
                 var model = new MainViewModel(dashboard, new CostCalculator(), null, clock, TimeZoneInfo.Local,
                     TimeSpan.FromSeconds(current.MaximumIntegrationGapSeconds), () => !_sampling.IsPaused, ToggleRecordingAsync,
                     current.VisiblePowerSources, (selected, visible) => _preferences.UpdateAsync(current => current with
-                        { SelectedPowerSource = selected, VisiblePowerSources = visible }), current.ShowWholePc,
+                        { SelectedPowerSource = selected, VisiblePowerSources = visible }), true,
                     mode => _preferences.UpdateAsync(current => current with { ShowWholePc = mode }), billing, _sampling, _sampling,
-                    energyHistory, _display, _sampling);
+                    energyHistory, _display, _sampling, () => _sampling.LatestSamples);
                 var history = new TariffHistoryService(tariffs, clock, TimeZoneInfo.Local);
                 model.Settings = new SettingsViewModel(() => _preferences.Current, _preferences.UpdateAsync,
                     () => tariffs.ReadAsync(), (date, tariff) => history.AddAsync(date, tariff),
@@ -176,7 +177,8 @@ public partial class App : Application
             try { _tray = new TrayService(_sampling, OpenMainWindow, OpenSettings, ToggleRecordingAsync, ExitAsync,
                 ReportUiError, () => _preferences.Current.ShowWholePc ?
                     _sampling.Channels.FirstOrDefault(c => c.Kind == PCWatt.Core.Models.PowerComponentKind.WholePc)?.Id : _preferences.Current.SelectedPowerSource,
-                () => TrayStatusFormatter.Format(new(clock.UtcNow, _sampling.Channels, _sampling.LatestSamples) { Temperatures = _sampling.Temperatures },
+                () => TrayStatusFormatter.Format(new(clock.UtcNow, _sampling.Channels, _sampling.LatestSamples)
+                    { Temperatures = _sampling.Temperatures, Utilization = _sampling.Utilization, Sensors = _sampling.Sensors },
                     _sampling.IsPaused, _sampling.IsSuspended, _sampling.LastError is not null, clock.UtcNow,
                     TimeSpan.FromSeconds(Math.Max(_preferences.Current.MaximumIntegrationGapSeconds, _sampling.IntervalSeconds * 3)))); }
             catch (Exception exception) { startupWarning = $"系统托盘不可用，关闭窗口将完全退出：{exception.Message}"; }
@@ -210,6 +212,7 @@ public partial class App : Application
     private void OpenMainWindow()
     {
         if (_exiting || _windowSession is null) return;
+        _tray?.HideHoverCard();
         var window = _windowSession.Open();
         MainWindow = window;
         window.Show();

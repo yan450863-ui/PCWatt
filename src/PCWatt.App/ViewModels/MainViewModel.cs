@@ -29,6 +29,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private bool _wholePcView;
     private string? _hardwareSource;
     private readonly Func<bool, Task>? _saveViewMode;
+    private readonly Func<IReadOnlyList<PowerSample>>? _liveSamples;
+    private IReadOnlyList<PowerSample> _latestPowerSamples = [];
 
     public MainViewModel(IPowerDashboardService dashboard, ICostCalculator costCalculator,
         ElectricityTariff? tariff, IClock clock, TimeZoneInfo zone, TimeSpan staleAfter,
@@ -36,7 +38,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         IReadOnlyList<string>? visibleSources = null, Func<string?, string[]?, Task>? saveChannels = null,
         bool showWholePc = false, Func<bool, Task>? saveViewMode = null,
         IWholePcBillingService? billing = null, ITemperatureProvider? temperatures = null, IUtilizationProvider? utilization = null,
-        IEnergyHistoryService? history = null, IDisplayStateProvider? display = null, ISensorTelemetryProvider? sensors = null)
+        IEnergyHistoryService? history = null, IDisplayStateProvider? display = null, ISensorTelemetryProvider? sensors = null,
+        Func<IReadOnlyList<PowerSample>>? liveSamples = null)
     {
         _dashboard = dashboard;
         _costCalculator = costCalculator;
@@ -54,9 +57,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         _historyService = history;
         _display = display;
         _sensors = sensors;
+        _liveSamples = liveSamples;
+        _latestPowerSamples = liveSamples?.Invoke() ?? [];
         _hardwareSource = (dashboard as IChannelDashboardService)?.SelectedSourceId;
         if (_hardwareSource?.StartsWith("mock:", StringComparison.Ordinal) == true || _hardwareSource?.StartsWith("pc:whole:", StringComparison.Ordinal) == true) _hardwareSource = null;
         _visibleSources = visibleSources?.ToHashSet(StringComparer.Ordinal);
+        foreach (var category in PowerCategories) category.SetSelected(category.Key == SelectedCategoryKey);
         ToggleSamplingCommand = toggleRecording is not null ? new AsyncRelayCommand(async _ =>
         {
             await toggleRecording();
@@ -86,6 +92,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public void SetPresentationActive(bool active)
     {
         _presentationActive = active;
+        UpdateLiveSamples();
         if (!active)
         {
             IsSensorsOpen = false;
@@ -99,6 +106,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     }
     public void TickClock()
     {
+        UpdateLiveSamples();
         if (_billingSnapshot is { } bill && bill.Today.Date != LocalTimeRules.DateAt(_clock.UtcNow, _zone))
         {
             _billingSnapshot = null;
@@ -201,7 +209,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         foreach (var ch in id) hash = unchecked((hash ^ ch) * 16777619);
         return palette[hash % palette.Length];
     }
-    private bool CurrentSourceReadable => _snapshot?.Channel is not { IsSimulated: false } c || c.Availability == PowerAvailability.Available;
+    private bool CurrentSourceReadable => (FocusedChannel ?? _snapshot?.Channel) is not { IsSimulated: false } c || c.Availability == PowerAvailability.Available;
     public decimal? PowerWatts => ErrorMessage.Length == 0 && IsSampling && CurrentSourceReadable && Fresh && Latest!.HasUsablePower ? Latest.Watts : null;
     public string AveragePower => TrendSamples.Any(s => s.HasUsablePower)
         ? TrendSamples.Where(s => s.HasUsablePower).Average(s => s.Watts!.Value).ToString("F1") : "—";
@@ -227,7 +235,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public string ErrorMessage { get; private set; } = "";
     public bool HasError => ErrorMessage.Length > 0;
     public string SourceText => _dashboard.SourceDisplayName;
-    private PowerSample? Latest => _snapshot?.LatestSample;
+    private PowerSample? Latest => _liveSamples is null || SelectedSource is OtherPowerView.SourceId or PeripheralPowerComposer.ViewSourceId
+        ? _snapshot?.LatestSample : _latestPowerSamples.FirstOrDefault(sample => sample.Source == SelectedSource);
     private bool Fresh => Latest is not null && _clock.UtcNow >= Latest.Timestamp && _clock.UtcNow - Latest.Timestamp <= _staleAfter;
     public string CurrentPower => ErrorMessage.Length == 0 && IsSampling && CurrentSourceReadable && Fresh && Latest!.HasUsablePower
         ? Latest.Watts!.Value.ToString("F1", CultureInfo.CurrentCulture) : "—";
@@ -262,7 +271,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     {
         if (_queryLifetime.IsCancellationRequested || cancellationToken.IsCancellationRequested) return;
         if (_refreshing) { _refreshAgain = true; return; }
-        using var query = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _queryLifetime);
+        var queryLifetime = _queryLifetime;
+        using var query = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, queryLifetime);
         cancellationToken = query.Token;
         _refreshing = true;
         try
@@ -350,6 +360,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         {
             _refreshing = false;
             NotifyAll();
+            if (_refreshAgain && cancellationToken.IsCancellationRequested && queryLifetime != _queryLifetime && !_queryLifetime.IsCancellationRequested)
+                await RefreshAsync(false, _queryLifetime);
         }
     }
 
@@ -373,5 +385,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         return labels.Count > 0 ? string.Join(" / ", labels) : "无异常标记";
     }
 
-    private void NotifyAll() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+    private void UpdateLiveSamples() => _latestPowerSamples = _presentationActive ? _liveSamples?.Invoke() ?? [] : [];
+    private void NotifyAll()
+    {
+        UpdateLiveSamples();
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+    }
 }

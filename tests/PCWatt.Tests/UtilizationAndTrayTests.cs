@@ -112,12 +112,14 @@ public sealed class UtilizationAndTrayTests
     }
 
     [TestMethod]
-    public void TrayTooltipAlwaysUsesWholePcAndRealCpuDiscreteGpuTemperatures()
+    public void TrayTooltipShowsUtilizationBeforeTemperatureAndKeepsWholePcScope()
     {
         var text = Tooltip(TrayFrame());
-        Assert.Contains("整机估算：150.0 W", text); Assert.Contains("CPU温度：48°C", text); Assert.Contains("显卡温度：62°C", text);
+        Assert.Contains("整机估算：150.0 W", text); Assert.Contains("CPU：12.5% · 48°C", text); Assert.Contains("显卡：25% · 62°C", text);
+        Assert.AreEqual("内存：65%", text.Split('\n').Last()); Assert.DoesNotContain("温度", text);
         Assert.DoesNotContain("80.0 W", text); Assert.DoesNotContain("40°C", text);
-        Assert.IsLessThanOrEqualTo(63, text.Length); Assert.HasCount(4, text.Split('\n'));
+        Assert.IsLessThanOrEqualTo(127, text.Length); Assert.HasCount(4, text.Split('\n'));
+        Assert.DoesNotContain("PC Watt", text);
     }
 
     [TestMethod]
@@ -128,7 +130,7 @@ public sealed class UtilizationAndTrayTests
             frame.Samples[0] with { QualityFlags = PowerQualityFlags.Simulated }, frame.Samples[0] with { Timestamp = TestData.Origin.AddSeconds(1) } })
         {
             var text = Tooltip(frame with { Samples = [sample, frame.Samples[1]] });
-            Assert.Contains("整机功耗：暂不可读", text); Assert.IsFalse(text.Split('\n').Skip(1).Any(line => line.Contains(" W", StringComparison.Ordinal)));
+            Assert.Contains("整机功耗：暂不可读", text); Assert.DoesNotContain(" W", text);
         }
         var disconnected = frame with { Channels = frame.Channels.Select(c => c with { Availability = PowerAvailability.Disconnected }).ToArray() };
         Assert.Contains("整机功耗：暂不可读", Tooltip(disconnected));
@@ -140,7 +142,8 @@ public sealed class UtilizationAndTrayTests
         foreach (var (paused, suspended, failed, seconds) in new[] { (true, false, false, 0), (false, true, false, 0), (false, false, true, 0), (false, false, false, 91) })
         {
             var text = TrayStatusFormatter.Format(TrayFrame(), paused, suspended, failed, TestData.Origin.AddSeconds(seconds), TimeSpan.FromSeconds(90));
-            Assert.IsFalse(text.Split('\n').Skip(1).Any(line => line.Contains(" W", StringComparison.Ordinal))); Assert.DoesNotContain("°C", text); Assert.IsLessThanOrEqualTo(63, text.Length);
+            Assert.DoesNotContain(" W", text); Assert.DoesNotContain("°C", text);
+            Assert.DoesNotContain("%", text); Assert.IsLessThanOrEqualTo(127, text.Length);
         }
         Assert.Contains("已暂停", TrayStatusFormatter.Format(TrayFrame(), true, false, false, TestData.Origin, TimeSpan.FromSeconds(90)));
     }
@@ -150,13 +153,66 @@ public sealed class UtilizationAndTrayTests
     {
         var frame = TrayFrame();
         frame = frame with { Samples = [frame.Samples[0] with { Watts = 100000 }], Temperatures = [] };
-        var text = Tooltip(frame); Assert.Contains("100000.0 W", text); Assert.Contains("显卡温度：暂不可读", text); Assert.IsLessThanOrEqualTo(63, text.Length);
+        var text = Tooltip(frame); Assert.Contains("100000.0 W", text); Assert.Contains("显卡：25% · 暂不可读", text); Assert.IsLessThanOrEqualTo(127, text.Length);
+    }
+
+    [TestMethod]
+    public void TrayMemoryOnlyAddsFreshAvailableMemoryTemperature()
+    {
+        var frame = TrayFrame();
+        var sensor = new HardwareSensorSample(TestData.Origin, "memory:dimm", "DIMM", PowerComponentKind.Memory, "DIMM Temperature",
+            HardwareSensorMetric.Temperature, 42m, PowerAvailability.Available);
+        Assert.AreEqual("内存：65% · 42°C", Tooltip(frame with { Sensors = [sensor] }).Split('\n').Last());
+        foreach (var unavailable in new[] { sensor with { Value = null }, sensor with { Value = 151 },
+            sensor with { Availability = PowerAvailability.ReadFailed }, sensor with { Timestamp = TestData.Origin.AddSeconds(-91) },
+            sensor with { Timestamp = TestData.Origin.AddSeconds(1) }, sensor with { Kind = PowerComponentKind.Gpu },
+            sensor with { Metric = HardwareSensorMetric.FanSpeed } })
+            Assert.AreEqual("内存：65%", Tooltip(frame with { Sensors = [unavailable] }).Split('\n').Last());
+    }
+
+    [TestMethod]
+    public void TrayDoesNotPairDiscreteGpuUsageWithIntegratedGpuTemperature()
+    {
+        var frame = TrayFrame();
+        frame = frame with { Temperatures = frame.Temperatures.Where(t => t.HardwareKey != "gpu").ToArray() };
+        Assert.Contains("显卡：25% · 暂不可读", Tooltip(frame));
+        frame = frame with { Utilization = frame.Utilization.Where(u => u.HardwareKey != "gpu").ToArray() };
+        Assert.Contains("显卡：3% · 40°C", Tooltip(frame));
+    }
+
+    [TestMethod]
+    public void TrayPreservesZeroUsageAndRejectsInvalidFutureOrExpiredUsage()
+    {
+        var frame = TrayFrame();
+        var cpu = frame.Utilization.Single(u => u.Kind == PowerComponentKind.Cpu);
+        Assert.Contains("CPU：0% · 48°C", Tooltip(frame with { Utilization = [cpu with { Percent = 0 }] }));
+        foreach (var invalid in new[] { cpu with { Percent = null }, cpu with { Percent = -1 }, cpu with { Percent = 101 },
+            cpu with { Timestamp = TestData.Origin.AddSeconds(-91) }, cpu with { Timestamp = TestData.Origin.AddSeconds(1) } })
+            Assert.Contains("CPU：暂不可读 · 48°C", Tooltip(frame with { Utilization = [invalid] }));
+    }
+
+    [TestMethod]
+    public void TooltipFitsNativeLimitWithMaximumValuesAndOptionalMemoryTemperature()
+    {
+        var frame = TrayFrame();
+        frame = frame with
+        {
+            Samples = [frame.Samples[0] with { Watts = 100000 }],
+            Utilization = frame.Utilization.Select(u => u with { Percent = 99.9m }).ToArray(),
+            Temperatures = frame.Temperatures.Select(t => t with { Celsius = -20 }).ToArray(),
+            Sensors = [new(TestData.Origin, "dimm", "DIMM", PowerComponentKind.Memory, "DIMM Temperature",
+                HardwareSensorMetric.Temperature, -40, PowerAvailability.Available)]
+        };
+        var text = Tooltip(frame);
+        Assert.IsLessThanOrEqualTo(127, text.Length); Assert.HasCount(4, text.Split('\n'));
+        Assert.AreEqual("内存：99.9% · -40°C", text.Split('\n').Last());
     }
 
     private static string Tooltip(PowerFrame frame) => TrayStatusFormatter.Format(frame, false, false, false, TestData.Origin, TimeSpan.FromSeconds(90));
     private static PowerFrame TrayFrame() => new(TestData.Origin,
         [new("whole", "整机估算", "电脑", PowerComponentKind.WholePc, "整机", PowerAvailability.Available, IsEstimated: true), HardwarePowerTests.Channel("gpu")],
-        [TestData.Sample(0, 150, "whole") with { IsEstimated = true }, TestData.Sample(0, 80, "gpu")]) { Temperatures = TemperatureTests.FixtureTemperatures().Temperatures };
+        [TestData.Sample(0, 150, "whole") with { IsEstimated = true }, TestData.Sample(0, 80, "gpu")])
+        { Temperatures = TemperatureTests.FixtureTemperatures().Temperatures, Utilization = FixtureUsage().Utilization };
     internal static UsageProvider FixtureUsage() => new()
     {
         Utilization = [new(TestData.Origin, "cpu", "系统 CPU", PowerComponentKind.Cpu, "CPU 总占用（采样间隔平均）", 12.5m),

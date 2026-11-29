@@ -8,6 +8,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PCWatt.App;
+using PCWatt.App.Services;
 using PCWatt.Core.Models;
 
 namespace PCWatt.Tests;
@@ -224,6 +225,11 @@ public sealed class WindowRenderTests
                 historyModel.HistoryDate = new(2026, 10, 24);
                 var datePanel = (FrameworkElement)historyWindow.Content;
                 datePanel.Measure(new Size(960, 700)); datePanel.Arrange(new Rect(0, 0, 960, 700)); datePanel.UpdateLayout();
+                var periodLabels = Descendants<System.Windows.Controls.RadioButton>(datePanel)
+                    .Where(button => button.GroupName == "BillingPeriod").Select(button => button.Content?.ToString()).ToArray();
+                CollectionAssert.AreEqual(new[] { "日", "周", "月", "年" }, periodLabels, "周期栏只保留日、周、月、年。");
+                Assert.IsFalse(Descendants<System.Windows.Controls.ComboBox>(datePanel)
+                    .Any(combo => AutomationProperties.GetName(combo) == "查询小时"));
                 var datePicker = (System.Windows.Controls.DatePicker)historyWindow.FindName("HistoryDatePicker");
                 var dateInput = (System.Windows.Controls.Primitives.DatePickerTextBox)datePicker.Template.FindName("PART_TextBox", datePicker);
                 var dateLabel = (System.Windows.Controls.TextBlock)dateInput.Template.FindName("CompactDateText", dateInput);
@@ -286,8 +292,8 @@ public sealed class WindowRenderTests
                 ((FrameworkElement)historyWindow.Content).UpdateLayout();
                 var toggle = (System.Windows.Controls.Primitives.ToggleButton)historyWindow.FindName("SensorToggle");
                 var toggleText = Descendants<System.Windows.Controls.TextBlock>(toggle).Single(t => t.Text == "硬件状态");
-                Assert.AreEqual(Color.FromRgb(0x07, 0x53, 0x3D), ((SolidColorBrush)toggleText.Foreground).Color,
-                    "打开硬件状态时，深绿文字应继承到浅绿选中面。");
+                Assert.AreEqual(Color.FromRgb(0x18, 0x3D, 0x96), ((SolidColorBrush)toggleText.Foreground).Color,
+                    "打开硬件状态时，深蓝文字应继承到淡蓝选中面。");
                 var sensorPanel = (FrameworkElement)popup.Child; sensorPanel.DataContext = historyModel;
                 sensorPanel.Measure(new Size(440, 500)); sensorPanel.Arrange(new Rect(sensorPanel.DesiredSize)); sensorPanel.UpdateLayout();
                 Assert.HasCount(4, historyModel.SensorRows);
@@ -387,7 +393,20 @@ public sealed class WindowRenderTests
                 var selectedCategory = categoryButtons.Single(r => r.IsChecked == true);
                 Assert.AreEqual("显卡", selectedCategory.Content?.ToString());
                 var selectedLabel = Descendants<System.Windows.Controls.TextBlock>(selectedCategory).Single(t => t.Text == "显卡");
-                Assert.AreEqual(Color.FromRgb(0x07, 0x53, 0x3D), ((SolidColorBrush)selectedLabel.Foreground).Color, "选中分段应使用浅绿底与深绿字。");
+                Assert.AreEqual(ColorConverter.ConvertFromString(HardwarePalette.Gpu.InkHex), ((SolidColorBrush)selectedLabel.Foreground).Color,
+                    "选中显卡使用与分类一致的深橙色文字。");
+                var categoryPalettes = new[] { HardwarePalette.Whole, HardwarePalette.Cpu, HardwarePalette.Gpu,
+                    HardwarePalette.Peripheral, HardwarePalette.Other };
+                for (var index = 0; index < categoryButtons.Length; index++)
+                {
+                    Assert.AreEqual(ColorConverter.ConvertFromString(categoryPalettes[index].InkHex),
+                        ((SolidColorBrush)categoryButtons[index].Foreground).Color, "每个硬件分类的文字使用对应主题色。");
+                }
+                var gpuSurface = (System.Windows.Controls.Border)selectedCategory.Template.FindName("Tab", selectedCategory);
+                Assert.AreEqual(ColorConverter.ConvertFromString(HardwarePalette.Gpu.SoftHex), ((SolidColorBrush)gpuSurface.Background).Color,
+                    "选中显卡使用同色系浅底。");
+                Assert.IsTrue(renderedDevices.All(button => ((SolidColorBrush)button.Foreground).Color ==
+                    (Color)ColorConverter.ConvertFromString(HardwarePalette.Gpu.InkHex)), "显卡子选项沿用显卡分类色。");
                 var overviewButton = Descendants<System.Windows.Controls.Button>(gpuPanel)
                     .Single(b => Descendants<System.Windows.Controls.TextBlock>(b).Any(t => t.Text == "概览"));
                 var selectedIndicator = overviewButton.Template.FindName("Indicator", overviewButton) as System.Windows.Controls.Border

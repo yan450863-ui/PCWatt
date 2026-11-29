@@ -125,7 +125,7 @@
                                         </ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <RadioButton Style="{StaticResource DeviceChoice}" Content="{Binding Name}" GroupName="PowerDevice" IsChecked="{Binding IsSelected, Mode=OneWay}" ToolTip="{Binding Description}"
+                                                <RadioButton Style="{StaticResource GpuDeviceChoice}" Content="{Binding Name}" GroupName="PowerDevice" IsChecked="{Binding IsSelected, Mode=OneWay}" ToolTip="{Binding Description}"
                                                     Command="{Binding DataContext.SelectDeviceCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding Id}" AutomationProperties.Name="{Binding Name}" />
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
@@ -133,7 +133,6 @@
                                 </Grid>
                                 <WrapPanel Visibility="{Binding IsHistoryMode, Converter={StaticResource VisibleWhenTrue}}">
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
-                                        <RadioButton Style="{StaticResource PeriodChoice}" Content="小时" GroupName="BillingPeriod" IsChecked="{Binding IsHourPeriod, Mode=OneWay}" Command="{Binding ShowHourBillingCommand}" AutomationProperties.Name="按小时查看" />
                                         <RadioButton Style="{StaticResource PeriodChoice}" Content="日" GroupName="BillingPeriod" IsChecked="{Binding IsDayPeriod, Mode=OneWay}" Command="{Binding ShowDayBillingCommand}" AutomationProperties.Name="按日查看" />
                                         <RadioButton Style="{StaticResource PeriodChoice}" Content="周" GroupName="BillingPeriod" IsChecked="{Binding IsWeekPeriod, Mode=OneWay}" Command="{Binding ShowWeekBillingCommand}" AutomationProperties.Name="按周查看" />
                                         <RadioButton Style="{StaticResource PeriodChoice}" Content="月" GroupName="BillingPeriod" IsChecked="{Binding IsMonthPeriod, Mode=OneWay}" Command="{Binding ShowMonthBillingCommand}" AutomationProperties.Name="按月查看" />
@@ -144,8 +143,6 @@
                                                     SelectedDate="{Binding HistoryDate, Mode=TwoWay}" DisplayDateStart="2000-01-01"
                                                     SelectedDateFormat="Short" CalendarOpened="HistoryCalendarOpened"
                                                     ToolTip="选择日期。周视图以所选日期为最后一天。" AutomationProperties.Name="查询日期" />
-                                        <ComboBox Width="144" Height="38" Margin="4,0,0,0" Style="{StaticResource HardwarePicker}" ItemsSource="{Binding HistoryHours}" SelectedIndex="{Binding HistoryHour}"
-                                                  Visibility="{Binding IsHourPeriod, Converter={StaticResource VisibleWhenTrue}}" AutomationProperties.Name="查询小时" />
                                     </StackPanel>
                                     <TextBlock x:Name="RangeSelectionLabel" Text="{Binding SelectedRangeText}" Visibility="{Binding ShowAggregateRange, Converter={StaticResource VisibleWhenTrue}}"
                                                FontWeight="SemiBold" Margin="0,0,12,0" VerticalAlignment="Center" />
@@ -254,7 +251,7 @@
                                                 <StackPanel Grid.Row="1" Grid.Column="1" ToolTip="{Binding DisplayDetail}">
                                                     <Grid>
                                                         <TextBlock Text="显示器" FontSize="12" Foreground="{StaticResource Ink3}" />
-                                                        <TextBlock x:Name="DisplayStateValue" Text="{Binding DisplayStateText}" HorizontalAlignment="Right" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Accent}" />
+                                                        <TextBlock x:Name="DisplayStateValue" Text="{Binding DisplayStateText}" HorizontalAlignment="Right" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Mint}" />
                                                     </Grid>
                                                     <TextBlock Text="{Binding DisplayPowerHint}" FontSize="12" Foreground="{StaticResource Ink3}" Margin="0,6,0,0" TextTrimming="CharacterEllipsis" />
                                                 </StackPanel>
@@ -276,7 +273,7 @@
                                                                         <TextBlock Text="{Binding Hardware}" FontSize="12" Foreground="{StaticResource Ink3}" TextTrimming="CharacterEllipsis" />
                                                                         <TextBlock Text="{Binding Name}" FontSize="12" Margin="0,3,0,0" />
                                                                     </StackPanel>
-                                                                    <TextBlock Grid.Column="1" Text="{Binding Value}" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12.5" Foreground="{StaticResource Accent}" />
+                                                                    <TextBlock Grid.Column="1" Text="{Binding Value}" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12.5" Foreground="{StaticResource Mint}" />
                                                                 </Grid>
                                                             </Border>
                                                         </DataTemplate>

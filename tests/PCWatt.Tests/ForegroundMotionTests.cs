@@ -66,4 +66,43 @@ public sealed class ForegroundMotionTests
             throw new InvalidOperationException("查询应已取消。");
         }
     }
+
+    [TestMethod]
+    public async Task ReturningToForegroundWhileOldQueryFinishesRefreshesTheNewWindowLifetime()
+    {
+        var history = new DelayedHistory();
+        var model = WholePcBillingTests.CreateModel(history: history);
+        using var oldLifetime = new CancellationTokenSource();
+        using var resumedLifetime = new CancellationTokenSource();
+        model.SetQueryLifetime(oldLifetime.Token);
+        var previousRefresh = model.RefreshAsync(false, CancellationToken.None);
+        await history.Entered.Task;
+        model.SetPresentationActive(false);
+        oldLifetime.Cancel();
+        model.SetQueryLifetime(resumedLifetime.Token);
+        model.SetPresentationActive(true);
+        await model.RefreshAsync(false, CancellationToken.None);
+        history.Release.SetResult(true);
+        await previousRefresh;
+        Assert.AreEqual(2, history.Calls);
+        Assert.IsNotNull(model.HistoryData);
+        Assert.AreEqual(string.Empty, model.ErrorMessage);
+    }
+
+    private sealed class DelayedHistory : PCWatt.Core.Abstractions.IEnergyHistoryService
+    {
+        public TaskCompletionSource<bool> Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<bool> Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Calls { get; private set; }
+        public async Task<PCWatt.Core.Models.EnergyHistory> GetAsync(PCWatt.Core.Models.EnergyPeriod period, string? source,
+            DateTimeOffset through, CancellationToken cancellationToken = default)
+        {
+            if (++Calls == 1)
+            {
+                Entered.SetResult(true);
+                await Release.Task;
+            }
+            return await new HistoryStatisticsTests.FixtureHistory().GetAsync(period, source, through);
+        }
+    }
 }
